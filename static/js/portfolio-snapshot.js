@@ -53,6 +53,9 @@ let staleAfterSave = false;
 // only its spinner, so it takes this over.
 let pendingReload = null;
 
+// Whether the rows are a spinner awaiting the prefill: Save has nothing to read.
+let prefillLoading = false;
+
 const CURRENCY_SYMBOLS = new Map([
   ["EUR", "€"],
   ["USD", "$"],
@@ -454,6 +457,7 @@ async function loadPrefill({ keepEntries = false } = {}) {
   const reload = keepEntries ? (pendingReload ?? setAsideForm()) : null;
   rows.innerHTML =
     '<div class="snapshot-loading"><div class="spinner"></div></div>';
+  prefillLoading = true;
   retireForm();
   pendingReload = reload;
   const token = formToken;
@@ -465,6 +469,7 @@ async function loadPrefill({ keepEntries = false } = {}) {
     // A reload or a close since has made this answer stale.
     if (token !== formToken) return;
     pendingReload = null;
+    endPrefillLoading();
     const count = applyPrefill(payload, reload?.entries ?? null);
     if (count === 0) {
       closeSnapshotModal();
@@ -475,6 +480,7 @@ async function loadPrefill({ keepEntries = false } = {}) {
   } catch (error) {
     if (token !== formToken) return;
     pendingReload = null;
+    endPrefillLoading();
     console.error("Error loading snapshot prefill:", error);
     // Only the reload failed; the form it would have refreshed is still usable.
     if (reload) {
@@ -550,12 +556,21 @@ function retireForm() {
   releaseSave();
 }
 
-/** End Save's busy state; `syncDateHint` relabels it once readings are in. */
+/**
+ * End Save's busy state; `syncDateHint` relabels it once readings are in. Over
+ * the prefill spinner both stay locked.
+ */
 function releaseSave() {
   const { save, addPosition } = snapshotElements();
-  save.disabled = false;
+  save.disabled = prefillLoading;
   save.textContent = "Save snapshot";
-  addPosition.disabled = false;
+  addPosition.disabled = prefillLoading;
+}
+
+/** Unlock Save once rows are back, before they relabel it. */
+function endPrefillLoading() {
+  prefillLoading = false;
+  releaseSave();
 }
 
 /** Open the dialog first, so focus and the spinner land inside it, then fill it. */
@@ -573,6 +588,7 @@ export function closeSnapshotModal() {
   hideOverlay(elements.overlay);
   elements.rows.innerHTML = "";
   positions.clear();
+  prefillLoading = false;
   retireForm();
 }
 

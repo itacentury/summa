@@ -1138,6 +1138,44 @@ describe("snapshot form", () => {
     expect(saveButton().textContent).toBe("Save snapshot");
   });
 
+  it("locks Save and adding a position while the form reloads", async () => {
+    const addPosition = () =>
+      snapshotOverlay().querySelector('[data-action="add-position"]');
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const answerReload = await reloadHeld(answerOldPost);
+
+    expect(saveButton().disabled).toBe(true);
+    expect(addPosition().disabled).toBe(true);
+    const requests = global.fetch.mock.calls.length;
+    saveButton().click();
+    await flushUi();
+    expect(global.fetch).toHaveBeenCalledTimes(requests);
+
+    answerReload(jsonResponse(prefill({ replaces: true })));
+    await flushUi();
+    expect(saveButton().disabled).toBe(false);
+    expect(addPosition().disabled).toBe(false);
+    expect(saveButton().textContent).toBe("Replace snapshot");
+    expect(showErrorToast).not.toHaveBeenCalled();
+  });
+
+  it("unlocks Save once a failed reload has put the rows back", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm(prefill({ replaces: true }));
+    const answerReload = await reloadHeld(answerOldPost);
+
+    answerReload(Promise.reject(new Error("offline")));
+    await flushUi();
+
+    expect(saveButton().disabled).toBe(false);
+    expect(saveButton().textContent).toBe("Replace snapshot");
+  });
+
   it("locks adding a position while Save is busy", async () => {
     const addPosition = () =>
       snapshotOverlay().querySelector('[data-action="add-position"]');
