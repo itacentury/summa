@@ -401,6 +401,12 @@ async function awaitChosenReadings(token) {
 function onDateChanged() {
   const { date } = snapshotElements();
   if (!date.value || date.value === requestedDate) return;
+  if (date.value === readingsDate) {
+    // The rows already hold its readings; any answer still on its way is stale.
+    requestedDate = date.value;
+    syncRows();
+    return;
+  }
   requestReadings(date.value);
   syncRows();
 }

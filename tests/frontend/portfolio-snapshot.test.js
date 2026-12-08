@@ -455,13 +455,11 @@ describe("snapshot form", () => {
   it("drops readings that arrive for a date no longer chosen", async () => {
     await openForm();
     let answerFirst;
-    global.fetch
-      .mockReturnValueOnce(
-        new Promise((resolve) => {
-          answerFirst = resolve;
-        }),
-      )
-      .mockResolvedValueOnce(jsonResponse(prefillOn("2020-01-06")));
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerFirst = resolve;
+      }),
+    );
 
     type(dateInput(), "2019-12-30");
     type(dateInput(), "2020-01-06");
@@ -469,6 +467,8 @@ describe("snapshot form", () => {
     answerFirst(jsonResponse(prefillOn("2019-12-30")));
     await flushUi();
 
+    // The rows still held 2020-01-06's readings, so nothing was asked again.
+    expect(global.fetch).toHaveBeenCalledTimes(2);
     expect(saveButton().textContent).toBe("Save snapshot");
     expect(deltaOf(10).textContent).toBe("carried");
   });
@@ -570,6 +570,23 @@ describe("snapshot form", () => {
 
     expect(global.fetch).toHaveBeenCalledTimes(3);
     expect(saveButton().textContent).toBe("Replace snapshot");
+  });
+
+  it("reuses the rows' readings when their date is picked again", async () => {
+    await openForm();
+    global.fetch.mockResolvedValueOnce(
+      jsonResponse({}, { ok: false, status: 500 }),
+    );
+    type(dateInput(), "2019-12-30");
+    await flushUi();
+
+    type(dateInput(), "2020-01-06");
+    await flushUi();
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(showErrorToast).toHaveBeenCalledTimes(1);
+    expect(hint().textContent).toContain("Last snapshot 30.12.2019");
+    expect(deltaOf(10).textContent).toBe("carried");
   });
 
   it("fetches failed readings again before saving", async () => {
