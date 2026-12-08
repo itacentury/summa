@@ -82,7 +82,7 @@ function keptReading({ stored, previous }) {
 }
 
 /**
- * Build one position row. Placeholder and stale marker depend on the chosen
+ * Build one position row. Placeholders and stale marker depend on the chosen
  * date, so `updateRow` fills them in.
  */
 function rowHtml(position) {
@@ -104,7 +104,7 @@ function rowHtml(position) {
       <label class="snapshot-input snapshot-cell-deposit">
         <span class="snapshot-input-prefix" aria-hidden="true">${symbol}</span>
         <input type="text" inputmode="decimal" data-field="deposit"
-               aria-label="${name} deposit" placeholder="0.00" />
+               aria-label="${name} deposit" />
       </label>
       <span class="snapshot-cell-delta"></span>
     </div>
@@ -136,7 +136,7 @@ function readingsForChosenDate(position) {
 }
 
 /**
- * Recompute one row against the chosen date. The placeholder is what a blank
+ * Recompute one row against the chosen date. The placeholders are what a blank
  * field records; the delta, `value − previous − deposit`, matches the backend's
  * `week_delta`, so a deposit never reads as a gain.
  */
@@ -147,6 +147,8 @@ function updateRow(row) {
   const { stored, previous } = readingsForChosenDate(position);
   const kept = keptReading({ stored, previous });
   valueInput.placeholder = kept ? formatAmount(kept.value) : "";
+  // A blank deposit on a recorded week keeps the stored one, as on the server.
+  depositInput.placeholder = stored ? formatAmount(stored.deposit) : "0.00";
   stale.hidden = !previous?.carried;
 
   const value = parseAmountInput(valueInput.value);
@@ -155,21 +157,26 @@ function updateRow(row) {
   depositInput.classList.toggle("is-invalid", Number.isNaN(deposit));
 
   delta.classList.remove("is-gain", "is-loss");
-  delta.classList.toggle("is-carried", value === null);
+  delta.classList.toggle("is-carried", value === null && deposit === null);
 
   if (Number.isNaN(value) || Number.isNaN(deposit)) {
     delta.textContent = "—";
     return;
   }
-  if (value === null) {
+  if (value === null && deposit === null) {
     if (stored) delta.textContent = "unchanged";
     else delta.textContent = previous ? "carried" : "—";
     return;
   }
+  // Only a deposit typed: the server still records the kept value with it.
+  if (value === null && !kept) {
+    delta.textContent = "—";
+    return;
+  }
 
-  // A blank deposit on a recorded week keeps the stored one, as on the server.
+  const recorded = value ?? kept.value;
   const moved =
-    value - (previous?.value ?? 0) - (deposit ?? stored?.deposit ?? 0);
+    recorded - (previous?.value ?? 0) - (deposit ?? stored?.deposit ?? 0);
   delta.textContent = signedNative(moved);
   const tone = toneClass(moved);
   if (tone) delta.classList.add(tone);

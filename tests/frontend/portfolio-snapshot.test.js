@@ -279,6 +279,28 @@ describe("snapshot form", () => {
     expect(deltaOf(10).textContent).toBe("+200.00");
   });
 
+  it("shows a recorded week's deposit as what a blank deposit keeps", async () => {
+    await openForm();
+
+    type(dateInput(), "2019-12-23");
+    expect(fieldOf(10, "deposit").placeholder).toBe("900.00");
+
+    // A new week records no deposit unless one is typed.
+    type(dateInput(), "2020-01-06");
+    expect(fieldOf(10, "deposit").placeholder).toBe("0.00");
+  });
+
+  it("measures a deposit-only correction against the kept value", async () => {
+    await openForm();
+    type(dateInput(), "2019-12-23");
+
+    // The stored 900 stays and now counts as a deposit of 800: a 100 gain.
+    type(fieldOf(10, "deposit"), "800");
+
+    expect(deltaOf(10).textContent).toBe("+100.00");
+    expect(deltaOf(10).classList.contains("is-carried")).toBe(false);
+  });
+
   it("refuses a blank row on a date before its first reading", async () => {
     await openForm();
     type(dateInput(), "2019-12-20");
