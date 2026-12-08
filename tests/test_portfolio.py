@@ -488,15 +488,24 @@ def test_range_start_clamps_to_a_shorter_month() -> None:
     [
         (None, "2026-12-08"),
         ("2026-12-08", "2026-12-08"),
-        ("2026-12-02", "2026-12-02"),
+        ("2026-12-07", "2026-12-08"),
+        ("2026-12-02", "2026-12-08"),
         ("2026-12-01", "2026-12-08"),
         ("2026-11-23", "2026-12-07"),
         ("2026-12-09", "2026-12-08"),
     ],
-    ids=["no-history", "same-day", "six-days", "one-week", "skipped-weeks", "future"],
+    ids=[
+        "no-history",
+        "same-day",
+        "one-day",
+        "six-days",
+        "one-week",
+        "skipped-weeks",
+        "future",
+    ],
 )
 def test_suggested_snapshot_date(last_snapshot_date: str | None, expected: str) -> None:
-    """Whole weeks from the last snapshot, never past today."""
+    """At least one week from the last snapshot, never past today."""
     assert suggested_snapshot_date(last_snapshot_date, date(2026, 12, 8)) == expected
 
 

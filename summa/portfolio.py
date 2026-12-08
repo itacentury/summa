@@ -393,10 +393,13 @@ def range_start(range_token: str, today: date) -> date | None:
 
 
 def suggested_snapshot_date(last_snapshot_date: str | None, today: date) -> str:
-    """Return the newest date on the weekly grid that is not after `today`.
+    """Return the date the next weekly snapshot should be recorded on.
 
     Stepping whole weeks from the last snapshot keeps the series on its weekday,
     so every delta spans seven days, while skipped weeks still land near today.
+    At least one week is stepped and the result capped at `today`: within a week
+    of the last snapshot the suggestion is today, a new week, never the last
+    snapshot itself, which the form would offer to overwrite.
     Without history (or with one dated after `today`) there is no grid yet.
     """
     if last_snapshot_date is None:
@@ -404,8 +407,9 @@ def suggested_snapshot_date(last_snapshot_date: str | None, today: date) -> str:
     last: date = date.fromisoformat(last_snapshot_date)
     if last > today:
         return today.isoformat()
-    weeks: int = (today - last).days // SNAPSHOT_INTERVAL_DAYS
-    return (last + timedelta(days=weeks * SNAPSHOT_INTERVAL_DAYS)).isoformat()
+    weeks: int = max(1, (today - last).days // SNAPSHOT_INTERVAL_DAYS)
+    suggested: date = last + timedelta(days=weeks * SNAPSHOT_INTERVAL_DAYS)
+    return min(suggested, today).isoformat()
 
 
 @dataclass(frozen=True)
