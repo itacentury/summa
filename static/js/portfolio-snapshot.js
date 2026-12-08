@@ -146,9 +146,13 @@ function rowElements(row) {
   };
 }
 
-/** Whether the rows still hold readings for a date other than the chosen one. */
+/**
+ * Whether the rows still hold readings for a date other than the chosen one. A
+ * cleared date has none to wait for, so the rows keep showing what they hold.
+ */
 function readingsPending() {
-  return readingsDate !== snapshotElements().date.value;
+  const { date } = snapshotElements();
+  return Boolean(date.value) && readingsDate !== date.value;
 }
 
 /**
@@ -247,7 +251,7 @@ function baseHint() {
 function syncDateHint() {
   const { date, hint, save } = snapshotElements();
   // Until the chosen date's readings are in, `replaces` speaks for another date.
-  const warns = replaces && !readingsPending();
+  const warns = Boolean(date.value) && replaces && !readingsPending();
 
   hint.classList.toggle("is-warning", warns);
   hint.textContent = hintText(date.value, warns);

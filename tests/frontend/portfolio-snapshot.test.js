@@ -763,6 +763,37 @@ describe("snapshot form", () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("shows no loading state for a cleared date", async () => {
+    await openForm();
+    await chooseDate("2019-12-30");
+
+    type(dateInput(), "");
+
+    // Nothing is being fetched, so the rows keep what they show.
+    expect(fieldOf(10, "value").placeholder).toBe("1,000.00");
+    expect(deltaOf(10).textContent).toBe("unchanged");
+    expect(totalText()).not.toBe("—");
+  });
+
+  it("shows no loading state when readings land after the date was cleared", async () => {
+    await openForm();
+    let answerReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReadings = resolve;
+      }),
+    );
+    type(dateInput(), "2019-12-30");
+    type(dateInput(), "");
+    answerReadings(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(deltaOf(10).textContent).toBe("unchanged");
+    expect(hint().textContent).toBe("Pick a date.");
+    expect(hint().classList.contains("is-warning")).toBe(false);
+    expect(saveButton().textContent).toBe("Save snapshot");
+  });
+
   it("posts once for a double click while readings are loading", async () => {
     await openForm();
     let answerReadings;
