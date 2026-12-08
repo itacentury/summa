@@ -8,7 +8,7 @@ import logging
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from typing import Any, Final
 
 from flask import Blueprint, Response, jsonify, request
@@ -24,7 +24,6 @@ portfolio_bp: Blueprint = Blueprint("portfolio", __name__)
 
 # Explicit token, so ?depot=all is intended rather than an int() failure.
 DEPOT_ALL: Final[str] = "all"
-SNAPSHOT_INTERVAL_DAYS: Final[int] = 7
 PERCENT_DIGITS: Final[int] = 1
 
 
@@ -511,14 +510,6 @@ def get_portfolio() -> ApiResponse:
     )
 
 
-def _suggested_snapshot_date(last_snapshot_date: str | None) -> str:
-    """Return the next un-snapshotted week, or today when there is no history."""
-    if last_snapshot_date is None:
-        return date.today().isoformat()
-    last: date = date.fromisoformat(last_snapshot_date)
-    return (last + timedelta(days=SNAPSHOT_INTERVAL_DAYS)).isoformat()
-
-
 def _prefill_position(position: portfolio.Position) -> dict[str, Any]:
     """Render one position for the weekly entry form, with its previous reading.
 
@@ -564,7 +555,6 @@ def get_snapshot_prefill() -> Response:
 
     return jsonify(
         {
-            "suggested_date": _suggested_snapshot_date(last_snapshot_date),
             "last_snapshot_date": last_snapshot_date,
             "snapshot_dates": dates,
             "depots": [

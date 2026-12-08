@@ -210,11 +210,9 @@ function applyPrefill(payload) {
 
   rows.innerHTML = rowsHtml(depots);
 
-  // The suggestion (last snapshot + a week) may lie in the future, which the
-  // POST rejects.
   const today = todayIso();
   date.max = today;
-  date.value = payload.suggested_date > today ? today : payload.suggested_date;
+  date.value = today;
 
   rows.querySelectorAll(".snapshot-row").forEach(updateRow);
   updateTotal();
