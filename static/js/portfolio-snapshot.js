@@ -247,6 +247,7 @@ function refusalMessage() {
 }
 
 function hintText(isoDate, warns) {
+  if (!isoDate) return "Pick a date.";
   const day = formatDateDots(isoDate);
   if (warns)
     return `A snapshot for ${day} already exists — saving replaces it.`;
@@ -378,6 +379,12 @@ async function awaitChosenReadings(token) {
   for (;;) {
     await pendingReadings;
     if (token !== formToken) return false;
+    // Cleared while waiting: there is no date to ask the server about.
+    if (!date.value) {
+      showErrorToast("Pick a date");
+      date.focus();
+      return false;
+    }
     if (readingsDate === date.value) return true;
     // The date moved while waiting; its own request is already on the way.
     if (requestedDate === date.value) continue;

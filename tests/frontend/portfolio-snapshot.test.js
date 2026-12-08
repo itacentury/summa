@@ -708,6 +708,27 @@ describe("snapshot form", () => {
     expect(lastBody().date).toBe("2019-12-30");
   });
 
+  it("asks for a date when it is cleared while Save waits", async () => {
+    await openForm();
+    let answerReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReadings = resolve;
+      }),
+    );
+    type(dateInput(), "2019-12-30");
+
+    saveButton().click();
+    type(dateInput(), "");
+    answerReadings(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(showErrorToast).toHaveBeenCalledTimes(1);
+    expect(showErrorToast).toHaveBeenCalledWith("Pick a date");
+    expect(hint().textContent).toBe("Pick a date.");
+  });
+
   it("posts once for a double click while readings are loading", async () => {
     await openForm();
     let answerReadings;
