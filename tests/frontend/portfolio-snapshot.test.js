@@ -1057,6 +1057,36 @@ describe("snapshot form", () => {
     expect(deltaOf(10).textContent).toBe("+200.00");
   });
 
+  it("keeps focus in the field being typed into when the form reloads", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    fieldOf(10, "value").focus();
+    type(fieldOf(10, "value"), "1.2");
+
+    global.fetch.mockResolvedValueOnce(jsonResponse(prefill()));
+    answerOldPost(jsonResponse({ success: true }));
+    await flushUi();
+
+    expect(document.activeElement).toBe(fieldOf(10, "value"));
+    expect(fieldOf(10, "value").value).toBe("1.2");
+  });
+
+  it("keeps focus in the field being typed into when the reload fails", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    fieldOf(11, "deposit").focus();
+
+    global.fetch.mockRejectedValueOnce(new Error("offline"));
+    answerOldPost(jsonResponse({ success: true }));
+    await flushUi();
+
+    expect(document.activeElement).toBe(fieldOf(11, "deposit"));
+  });
+
   it("locks adding a position while Save is busy", async () => {
     const addPosition = () =>
       snapshotOverlay().querySelector('[data-action="add-position"]');

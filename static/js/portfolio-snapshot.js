@@ -467,7 +467,9 @@ async function loadPrefill({ keepEntries = false } = {}) {
     if (count === 0) {
       closeSnapshotModal();
       openPositionModal();
+      return;
     }
+    refocusField(reload?.focus);
   } catch (error) {
     if (token !== formToken) return;
     pendingReload = null;
@@ -491,8 +493,32 @@ function setAsideForm() {
   const { rows } = snapshotElements();
   const entries = captureEntries();
   const fragment = document.createDocumentFragment();
+  const focus = focusedField();
   fragment.append(...rows.childNodes);
-  return { entries, rows: fragment, readingsDate };
+  return { entries, rows: fragment, readingsDate, focus };
+}
+
+/** Which row field has focus, by position and field, so a rebuilt row can take it back. */
+function focusedField() {
+  const { rows } = snapshotElements();
+  const active = document.activeElement;
+  if (!active || !rows.contains(active) || !active.dataset.field) return null;
+  const row = active.closest(".snapshot-row");
+  if (!row) return null;
+  return { positionId: row.dataset.positionId, field: active.dataset.field };
+}
+
+/** Give focus back to a field set aside with its row, unless the user moved on. */
+function refocusField(focus) {
+  if (!focus) return;
+  const active = document.activeElement;
+  if (active && active !== document.body) return;
+  const { rows } = snapshotElements();
+  rows
+    .querySelector(
+      `[data-position-id="${focus.positionId}"] [data-field="${focus.field}"]`,
+    )
+    ?.focus();
 }
 
 /** Put set-aside rows back, with the readings they were showing. */
@@ -504,6 +530,7 @@ function restoreForm(reload) {
   readingsDate = reload.readingsDate;
   requestedDate = reload.readingsDate;
   syncRows();
+  refocusField(reload.focus);
 }
 
 /**
