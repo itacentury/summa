@@ -337,12 +337,15 @@ function applyReadings(payload) {
 }
 
 async function fetchReadings(isoDate) {
+  // A reopened form may ask for the same date, so the date alone cannot tell.
+  const token = formToken;
+  const isCurrent = () => token === formToken && isoDate === requestedDate;
   try {
     const response = await apiFetch(prefillUrl(isoDate));
     if (!response.ok) throw new Error(`Readings failed: ${response.status}`);
     const payload = await response.json();
     // A later date change or a closed form has made this answer stale.
-    if (isoDate !== requestedDate) return;
+    if (!isCurrent()) return;
     // Past its today the server answers with the suggestion instead.
     if (payload.date !== isoDate) {
       requestedDate = null;
@@ -355,7 +358,7 @@ async function fetchReadings(isoDate) {
     syncRows();
   } catch (error) {
     // Nobody is waiting for a date no longer chosen or a closed form.
-    if (isoDate !== requestedDate) return;
+    if (!isCurrent()) return;
     console.error("Error loading snapshot readings:", error);
     // Forget the request, so picking the date again retries it.
     requestedDate = null;

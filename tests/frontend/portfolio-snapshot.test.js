@@ -770,6 +770,27 @@ describe("snapshot form", () => {
     expect(showNoticeToast).toHaveBeenCalledTimes(1);
   });
 
+  it("drops readings answers meant for a closed form", async () => {
+    await openForm();
+    await chooseDate("2019-12-30");
+    let failReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        failReadings = resolve;
+      }),
+    );
+    type(dateInput(), "2020-01-06");
+
+    closeSnapshotModal();
+    await openForm();
+    failReadings(jsonResponse({}, { ok: false, status: 500 }));
+    await flushUi();
+
+    expect(showErrorToast).not.toHaveBeenCalled();
+    expect(hint().textContent).toContain("Last snapshot 30.12.2019");
+    expect(deltaOf(10).textContent).toBe("carried");
+  });
+
   it("abandons a save whose form was closed while it waited", async () => {
     await openForm();
     let answerReadings;
