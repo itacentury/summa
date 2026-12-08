@@ -685,6 +685,51 @@ describe("snapshot form", () => {
     expect(showNoticeToast).toHaveBeenCalledTimes(1);
   });
 
+  it("abandons a save whose form was closed while it waited", async () => {
+    await openForm();
+    let answerReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReadings = resolve;
+      }),
+    );
+    type(dateInput(), "2019-12-30");
+
+    saveButton().click();
+    closeSnapshotModal();
+    answerReadings(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    // No second readings request for a form nobody is looking at.
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(showErrorToast).not.toHaveBeenCalled();
+    expect(showNoticeToast).not.toHaveBeenCalled();
+  });
+
+  it("never saves a reopened form for a save started on the closed one", async () => {
+    await openForm();
+    let answerReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReadings = resolve;
+      }),
+    );
+    type(dateInput(), "2019-12-30");
+
+    saveButton().click();
+    closeSnapshotModal();
+    await openForm();
+    answerReadings(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    const posted = global.fetch.mock.calls.filter(
+      ([url]) => url === "/api/portfolio/snapshot",
+    );
+    expect(posted).toHaveLength(0);
+    expect(snapshotOverlay().classList.contains("active")).toBe(true);
+    expect(showNoticeToast).not.toHaveBeenCalled();
+  });
+
   it("labels Save for the readings that arrived while it was busy", async () => {
     await openForm();
     let answerReadings;

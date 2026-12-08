@@ -41,6 +41,9 @@ let readingsDate = null;
 // Settles once the readings for the chosen date are in; saving waits for it.
 let pendingReadings = Promise.resolve();
 
+// Names the form currently open; a save started on another must not act on it.
+let formToken = 0;
+
 const CURRENCY_SYMBOLS = new Map([
   ["EUR", "€"],
   ["USD", "$"],
@@ -362,15 +365,17 @@ function requestReadings(isoDate) {
 
 /**
  * Wait for the chosen date's readings; false when they could not be had, which
- * `fetchReadings` has already reported.
+ * `fetchReadings` has already reported, or when the form was closed meanwhile.
  */
-async function awaitChosenReadings() {
+async function awaitChosenReadings(token) {
   const { date } = snapshotElements();
   await pendingReadings;
+  if (token !== formToken) return false;
   if (readingsDate === date.value) return true;
   // Failed, refused, or the date moved while waiting: ask once more.
   if (requestedDate !== date.value) requestReadings(date.value);
   await pendingReadings;
+  if (token !== formToken) return false;
   return readingsDate === date.value;
 }
 
@@ -401,6 +406,7 @@ async function loadPrefill({ keepEntries = false } = {}) {
   rows.innerHTML =
     '<div class="snapshot-loading"><div class="spinner"></div></div>';
   // Any readings still on their way belong to the form being replaced.
+  formToken += 1;
   requestedDate = null;
   readingsDate = null;
 
@@ -434,6 +440,7 @@ export function closeSnapshotModal() {
   hideOverlay(elements.overlay);
   elements.rows.innerHTML = "";
   positions.clear();
+  formToken += 1;
   requestedDate = null;
   readingsDate = null;
 }
@@ -479,10 +486,11 @@ async function saveSnapshot() {
     return;
   }
 
+  const token = formToken;
   // Busy before the first await, so a second click cannot post again.
   await withBusyButton(save, async () => {
     // Validate against the chosen date's readings, not the previous date's.
-    if (!(await awaitChosenReadings())) return;
+    if (!(await awaitChosenReadings(token))) return;
     const collected = collectRows();
     if (collected.error) {
       showErrorToast(collected.error);
@@ -493,13 +501,13 @@ async function saveSnapshot() {
       showErrorToast("No positions to record");
       return;
     }
-    await postSnapshot(date.value, collected.rows);
+    await postSnapshot(date.value, collected.rows, token);
   });
   // Readings that landed meanwhile may have changed the label behind the spinner.
   if (positions.size > 0) syncDateHint();
 }
 
-async function postSnapshot(isoDate, rows) {
+async function postSnapshot(isoDate, rows, token) {
   try {
     const response = await sendJson("/api/portfolio/snapshot", "POST", {
       date: isoDate,
@@ -510,7 +518,8 @@ async function postSnapshot(isoDate, rows) {
       showErrorToast(await errorMessage(response, "Failed to save snapshot"));
       return;
     }
-    closeSnapshotModal();
+    // Saved either way, but a form opened since is not this one to close.
+    if (token === formToken) closeSnapshotModal();
     await loadPortfolio();
     showNoticeToast("Snapshot saved");
   } catch (error) {
