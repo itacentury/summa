@@ -305,6 +305,8 @@ async function fetchReadings(isoDate) {
     applyReadings(payload);
     syncRows();
   } catch (error) {
+    // Nobody is waiting for a date no longer chosen or a closed form.
+    if (isoDate !== requestedDate) return;
     console.error("Error loading snapshot readings:", error);
     showErrorToast("Failed to load the chosen week");
   }

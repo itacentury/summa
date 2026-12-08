@@ -473,6 +473,23 @@ describe("snapshot form", () => {
     expect(deltaOf(10).textContent).toBe("carried");
   });
 
+  it("stays quiet when readings fail for a form already closed", async () => {
+    await openForm();
+    let failReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failReadings = reject;
+      }),
+    );
+
+    type(dateInput(), "2019-12-30");
+    closeSnapshotModal();
+    failReadings(new Error("timeout"));
+    await flushUi();
+
+    expect(showErrorToast).not.toHaveBeenCalled();
+  });
+
   it("saves only once the chosen date's readings are in", async () => {
     await openForm();
     let answerReadings;
