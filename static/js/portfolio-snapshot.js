@@ -425,16 +425,21 @@ async function loadPrefill({ keepEntries = false } = {}) {
   rows.innerHTML =
     '<div class="snapshot-loading"><div class="spinner"></div></div>';
   retireForm();
+  const token = formToken;
 
   try {
     const response = await apiFetch(prefillUrl(entries?.date));
     if (!response.ok) throw new Error(`Prefill failed: ${response.status}`);
-    const count = applyPrefill(await response.json(), entries);
+    const payload = await response.json();
+    // A reload or a close since has made this answer stale.
+    if (token !== formToken) return;
+    const count = applyPrefill(payload, entries);
     if (count === 0) {
       closeSnapshotModal();
       openPositionModal();
     }
   } catch (error) {
+    if (token !== formToken) return;
     console.error("Error loading snapshot prefill:", error);
     closeSnapshotModal();
     showErrorToast("Failed to load positions");
@@ -564,8 +569,11 @@ async function postSnapshot(isoDate, rows, token) {
       showErrorToast(await errorMessage(response, "Failed to save snapshot"));
       return;
     }
-    // Saved either way, but a form opened since is not this one to close.
+    // Saved either way, but a form opened since is not this one to close: its
+    // prefill may predate this save, so it is reloaded instead.
     if (token === formToken) closeSnapshotModal();
+    else if (snapshotElements().overlay.classList.contains("active"))
+      loadPrefill({ keepEntries: positions.size > 0 });
     await loadPortfolio();
     showNoticeToast("Snapshot saved");
   } catch (error) {

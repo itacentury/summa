@@ -812,6 +812,35 @@ describe("snapshot form", () => {
     expect(showNoticeToast).toHaveBeenCalledTimes(1);
   });
 
+  it("reloads a reopened form once the closed one's save has landed", async () => {
+    await openForm();
+    let answerPost;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerPost = resolve;
+      }),
+    );
+    saveButton().click();
+    await flushUi();
+    closeSnapshotModal();
+    // The new prefill answers before the POST commits.
+    await openForm(prefill({ replaces: false }));
+    expect(saveButton().textContent).toBe("Save snapshot");
+
+    global.fetch.mockResolvedValueOnce(
+      jsonResponse(prefill({ replaces: true })),
+    );
+    answerPost(jsonResponse({ success: true }));
+    await flushUi();
+
+    expect(lastRequest()[0]).toBe(
+      "/api/portfolio/snapshot/new?date=2020-01-06",
+    );
+    expect(snapshotOverlay().classList.contains("active")).toBe(true);
+    expect(saveButton().textContent).toBe("Replace snapshot");
+    expect(showNoticeToast).toHaveBeenCalledWith("Snapshot saved");
+  });
+
   it("labels Save for the readings that arrived while it was busy", async () => {
     await openForm();
     let answerReadings;
