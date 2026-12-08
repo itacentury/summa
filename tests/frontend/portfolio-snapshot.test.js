@@ -473,6 +473,48 @@ describe("snapshot form", () => {
     expect(deltaOf(10).textContent).toBe("carried");
   });
 
+  it("shows the new date as loading until its readings arrive", async () => {
+    await openForm();
+    await chooseDate("2019-12-30");
+    expect(saveButton().textContent).toBe("Replace snapshot");
+    let answerReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReadings = resolve;
+      }),
+    );
+
+    type(dateInput(), "2020-01-06");
+
+    expect(hint().textContent).toBe("Loading the week of 06.01.2020…");
+    expect(hint().classList.contains("is-warning")).toBe(false);
+    expect(saveButton().textContent).toBe("Save snapshot");
+    expect(deltaOf(10).textContent).toBe("…");
+    expect(fieldOf(10, "value").placeholder).toBe("");
+    expect(totalText()).toBe("—");
+
+    answerReadings(jsonResponse(prefillOn("2020-01-06")));
+    await flushUi();
+
+    expect(hint().textContent).toContain("Last snapshot 30.12.2019");
+    expect(deltaOf(10).textContent).toBe("carried");
+  });
+
+  it("says so when the chosen date's readings failed", async () => {
+    await openForm();
+    global.fetch.mockResolvedValueOnce(
+      jsonResponse({}, { ok: false, status: 500 }),
+    );
+
+    type(dateInput(), "2019-12-30");
+    await flushUi();
+
+    expect(hint().textContent).toBe(
+      "Couldn't load the week of 30.12.2019 — saving tries again.",
+    );
+    expect(saveButton().textContent).toBe("Save snapshot");
+  });
+
   it("stays quiet when readings fail for a form already closed", async () => {
     await openForm();
     let failReadings;

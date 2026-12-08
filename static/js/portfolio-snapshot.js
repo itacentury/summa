@@ -130,6 +130,11 @@ function rowElements(row) {
   };
 }
 
+/** Whether the rows still hold readings for a date other than the chosen one. */
+function readingsPending() {
+  return readingsDate !== snapshotElements().date.value;
+}
+
 /**
  * Recompute one row against the chosen date. The placeholders are what a blank
  * field records; the delta, `value − previous − deposit`, matches the backend's
@@ -138,6 +143,15 @@ function rowElements(row) {
 function updateRow(row) {
   const { position, valueInput, depositInput, delta, stale } = rowElements(row);
   if (!position) return;
+
+  delta.classList.remove("is-gain", "is-loss", "is-carried");
+  if (readingsPending()) {
+    valueInput.placeholder = "";
+    depositInput.placeholder = "";
+    stale.hidden = true;
+    delta.textContent = "…";
+    return;
+  }
 
   const { stored, previous } = position;
   const kept = keptReading(position);
@@ -151,7 +165,6 @@ function updateRow(row) {
   valueInput.classList.toggle("is-invalid", Number.isNaN(value));
   depositInput.classList.toggle("is-invalid", Number.isNaN(deposit));
 
-  delta.classList.remove("is-gain", "is-loss");
   delta.classList.toggle("is-carried", value === null && deposit === null);
 
   if (Number.isNaN(value) || Number.isNaN(deposit)) {
@@ -184,6 +197,10 @@ function updateRow(row) {
  */
 function updateTotal() {
   const { rows, total } = snapshotElements();
+  if (readingsPending()) {
+    total.textContent = "—";
+    return;
+  }
   let sum = 0;
 
   for (const row of rows.querySelectorAll(".snapshot-row")) {
@@ -213,12 +230,21 @@ function baseHint() {
  */
 function syncDateHint() {
   const { date, hint, save } = snapshotElements();
+  // Until the chosen date's readings are in, `replaces` speaks for another date.
+  const warns = replaces && !readingsPending();
 
-  hint.classList.toggle("is-warning", replaces);
-  hint.textContent = replaces
-    ? `A snapshot for ${formatDateDots(date.value)} already exists — saving replaces it.`
-    : baseHint();
-  save.textContent = replaces ? "Replace snapshot" : "Save snapshot";
+  hint.classList.toggle("is-warning", warns);
+  hint.textContent = hintText(date.value, warns);
+  save.textContent = warns ? "Replace snapshot" : "Save snapshot";
+}
+
+function hintText(isoDate, warns) {
+  const day = formatDateDots(isoDate);
+  if (warns)
+    return `A snapshot for ${day} already exists — saving replaces it.`;
+  if (!readingsPending()) return baseHint();
+  if (requestedDate === isoDate) return `Loading the week of ${day}…`;
+  return `Couldn't load the week of ${day} — saving tries again.`;
 }
 
 /** The earlier of two ISO dates; they compare correctly as strings. */
@@ -281,10 +307,10 @@ function applyPrefill(payload, entries = null) {
   date.value = keepsDate ? entries.date : minIso(payload.suggested_date, today);
   if (entries) restoreFields(entries.fields);
 
-  syncRows();
   // The browser's day may lag the server's across midnight, moving the date
   // off the one the readings were sent for.
   if (date.value !== payload.date) requestReadings(date.value);
+  syncRows();
   return positions.size;
 }
 
@@ -310,6 +336,7 @@ async function fetchReadings(isoDate) {
     // Past its today the server answers with the suggestion instead.
     if (payload.date !== isoDate) {
       requestedDate = null;
+      syncDateHint();
       showErrorToast(`Pick a date up to ${formatDateDots(payload.today)}`);
       return;
     }
@@ -321,6 +348,7 @@ async function fetchReadings(isoDate) {
     console.error("Error loading snapshot readings:", error);
     // Forget the request, so picking the date again retries it.
     requestedDate = null;
+    syncDateHint();
     showErrorToast("Failed to load the chosen week");
   }
 }
@@ -349,6 +377,7 @@ function onDateChanged() {
   const { date } = snapshotElements();
   if (!date.value || date.value === requestedDate) return;
   requestReadings(date.value);
+  syncRows();
 }
 
 /** Re-derive every row, the total and the hint, e.g. after the date changed. */
