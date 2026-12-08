@@ -225,8 +225,37 @@ function minIso(first, second) {
   return first < second ? first : second;
 }
 
-/** Take over a prefill payload and return how many positions it holds. */
-function applyPrefill(payload) {
+/** What has been entered so far: the date and each row's raw field text. */
+function captureEntries() {
+  const { date, rows } = snapshotElements();
+  const fields = new Map();
+  rows.querySelectorAll(".snapshot-row").forEach((row) => {
+    const { valueInput, depositInput } = rowElements(row);
+    fields.set(row.dataset.positionId, {
+      value: valueInput.value,
+      deposit: depositInput.value,
+    });
+  });
+  return { date: date.value, fields };
+}
+
+/** Put captured field text back into the rows that still exist. */
+function restoreFields(fields) {
+  const { rows } = snapshotElements();
+  rows.querySelectorAll(".snapshot-row").forEach((row) => {
+    const entered = fields.get(row.dataset.positionId);
+    if (!entered) return;
+    const { valueInput, depositInput } = rowElements(row);
+    valueInput.value = entered.value;
+    depositInput.value = entered.deposit;
+  });
+}
+
+/**
+ * Take over a prefill payload and return how many positions it holds. `entries`
+ * from a reload of the open form win over the suggestion while still valid.
+ */
+function applyPrefill(payload, entries = null) {
   const { date, rows } = snapshotElements();
 
   positions.clear();
@@ -248,7 +277,9 @@ function applyPrefill(payload) {
   // The POST checks against the server's date, which may lag the browser's.
   const today = minIso(payload.today, todayIso());
   date.max = today;
-  date.value = minIso(payload.suggested_date, today);
+  const keepsDate = Boolean(entries?.date) && entries.date <= today;
+  date.value = keepsDate ? entries.date : minIso(payload.suggested_date, today);
+  if (entries) restoreFields(entries.fields);
 
   syncRows();
   return positions.size;
@@ -262,16 +293,21 @@ function syncRows() {
   syncDateHint();
 }
 
-/** Load the prefill; with no positions, hand over to the position dialog. */
-async function loadPrefill() {
+/**
+ * Load the prefill; with no positions, hand over to the position dialog.
+ * `keepEntries` reloads the open form without losing what was entered.
+ */
+async function loadPrefill({ keepEntries = false } = {}) {
   const { rows } = snapshotElements();
+  // Captured before the spinner replaces the rows they live in.
+  const entries = keepEntries ? captureEntries() : null;
   rows.innerHTML =
     '<div class="snapshot-loading"><div class="spinner"></div></div>';
 
   try {
     const response = await apiFetch("/api/portfolio/snapshot/new");
     if (!response.ok) throw new Error(`Prefill failed: ${response.status}`);
-    const count = applyPrefill(await response.json());
+    const count = applyPrefill(await response.json(), entries);
     if (count === 0) {
       closeSnapshotModal();
       openPositionModal();
@@ -398,7 +434,9 @@ export function setupSnapshotListeners() {
   overlay
     .querySelector('[data-action="add-position"]')
     .addEventListener("click", () =>
-      openPositionModal({ onSaved: loadPrefill }),
+      openPositionModal({
+        onSaved: () => loadPrefill({ keepEntries: true }),
+      }),
     );
 
   rows.addEventListener("input", (event) => {

@@ -10,6 +10,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  closeSnapshotModal,
   openSnapshotModal,
   setupSnapshotListeners,
 } from "../../static/js/portfolio-snapshot.js";
@@ -1010,6 +1011,8 @@ describe("add position", () => {
     // A position added mid-entry has to appear in the form still being filled
     // in, so the prefill is reloaded rather than the view behind it.
     await openForm();
+    type(dateInput(), "2019-12-27");
+    type(fieldOf(10, "value"), "950");
     global.fetch.mockResolvedValueOnce(jsonResponse(prefill()));
     document
       .querySelector(
@@ -1028,5 +1031,20 @@ describe("add position", () => {
 
     expect(lastRequest()[0]).toBe("/api/portfolio/snapshot/new");
     expect(loadPortfolio).not.toHaveBeenCalled();
+    // Backfilling a skipped week is exactly when a position turns up missing,
+    // so the reload keeps the chosen week and what was typed so far.
+    expect(dateInput().value).toBe("2019-12-27");
+    expect(fieldOf(10, "value").value).toBe("950");
+    expect(deltaOf(10).textContent).toBe("+50.00");
+  });
+
+  it("suggests a date again on a fresh open", async () => {
+    await openForm();
+    type(dateInput(), "2019-12-27");
+    closeSnapshotModal();
+
+    await openForm();
+
+    expect(dateInput().value).toBe("2020-01-06");
   });
 });
