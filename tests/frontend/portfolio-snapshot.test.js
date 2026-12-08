@@ -986,6 +986,32 @@ describe("snapshot form", () => {
     expect(saveButton().textContent).toBe("Replace snapshot");
   });
 
+  it("keeps a reopened form when its refresh after the closed one's save fails", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    type(fieldOf(10, "value"), "1.200");
+
+    global.fetch.mockRejectedValueOnce(new Error("offline"));
+    answerOldPost(jsonResponse({ success: true }));
+    await flushUi();
+
+    expect(snapshotOverlay().classList.contains("active")).toBe(true);
+    expect(fieldOf(10, "value").value).toBe("1.200");
+    expect(deltaOf(10).textContent).toBe("+200.00");
+    expect(showErrorToast).toHaveBeenCalledWith(
+      "Couldn't refresh the form — your entries are kept",
+    );
+
+    global.fetch.mockResolvedValueOnce(jsonResponse({ success: true }));
+    saveButton().click();
+    await flushUi();
+    expect(lastRequest()[0]).toBe("/api/portfolio/snapshot");
+    expect(lastBody().rows[0].value).toBe(1200);
+    expect(snapshotOverlay().classList.contains("active")).toBe(false);
+  });
+
   it("labels Save for the readings that arrived while it was busy", async () => {
     await openForm();
     let answerReadings;

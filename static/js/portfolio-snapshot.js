@@ -438,20 +438,20 @@ function syncRows() {
  */
 async function loadPrefill({ keepEntries = false } = {}) {
   const { rows } = snapshotElements();
-  // Captured before the spinner replaces the rows they live in.
-  const entries = keepEntries ? captureEntries() : null;
+  // Set aside before the spinner replaces the rows they live in.
+  const reload = keepEntries ? setAsideForm() : null;
   rows.innerHTML =
     '<div class="snapshot-loading"><div class="spinner"></div></div>';
   retireForm();
   const token = formToken;
 
   try {
-    const response = await apiFetch(prefillUrl(entries?.date));
+    const response = await apiFetch(prefillUrl(reload?.entries.date));
     if (!response.ok) throw new Error(`Prefill failed: ${response.status}`);
     const payload = await response.json();
     // A reload or a close since has made this answer stale.
     if (token !== formToken) return;
-    const count = applyPrefill(payload, entries);
+    const count = applyPrefill(payload, reload?.entries ?? null);
     if (count === 0) {
       closeSnapshotModal();
       openPositionModal();
@@ -459,9 +459,38 @@ async function loadPrefill({ keepEntries = false } = {}) {
   } catch (error) {
     if (token !== formToken) return;
     console.error("Error loading snapshot prefill:", error);
+    // Only the reload failed; the form it would have refreshed is still usable.
+    if (reload) {
+      restoreForm(reload);
+      showErrorToast("Couldn't refresh the form — your entries are kept");
+      return;
+    }
     closeSnapshotModal();
     showErrorToast("Failed to load positions");
   }
+}
+
+/**
+ * Take the rows out of the form, live inputs and all, together with what they
+ * hold, so a failed reload can put them back as they were.
+ */
+function setAsideForm() {
+  const { rows } = snapshotElements();
+  const entries = captureEntries();
+  const fragment = document.createDocumentFragment();
+  fragment.append(...rows.childNodes);
+  return { entries, rows: fragment, readingsDate };
+}
+
+/** Put set-aside rows back, with the readings they were showing. */
+function restoreForm(reload) {
+  const { rows } = snapshotElements();
+  rows.replaceChildren(reload.rows);
+  // Only readings already in return: a request the reload dropped will never
+  // answer, so Save asks again instead of waiting for it.
+  readingsDate = reload.readingsDate;
+  requestedDate = reload.readingsDate;
+  syncRows();
 }
 
 /**
