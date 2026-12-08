@@ -747,6 +747,7 @@ def test_snapshot_prefill_without_history(
 
     assert payload["last_snapshot_date"] is None
     assert payload["snapshot_dates"] == []
+    assert payload["today"] == date.today().isoformat()
     position = payload["depots"][0]["positions"][0]
     assert position["previous_value"] is None
     assert position["previous_carried"] is False

@@ -84,6 +84,7 @@ const markup = `
 /** A prefill with two depots, one of them holding a position without history. */
 function prefill(overrides = {}) {
   return {
+    today: todayIso(),
     last_snapshot_date: "2019-12-30",
     snapshot_dates: ["2019-12-23", "2019-12-30"],
     depots: [
@@ -182,6 +183,15 @@ describe("snapshot form", () => {
     expect(dateInput().value).toBe(todayIso());
     expect(dateInput().max).toBe(todayIso());
     expect(hint().textContent).toContain("Last snapshot 30.12.2019");
+  });
+
+  it("caps the date at the server's today when the browser is a day ahead", async () => {
+    // Shortly after midnight in Berlin a UTC server is still on yesterday and
+    // would reject today's date as lying in the future.
+    await openForm(prefill({ today: "2019-12-31" }));
+
+    expect(dateInput().value).toBe("2019-12-31");
+    expect(dateInput().max).toBe("2019-12-31");
   });
 
   it("shows an untouched row as carried", async () => {

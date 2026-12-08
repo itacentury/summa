@@ -555,6 +555,9 @@ def get_snapshot_prefill() -> Response:
 
     return jsonify(
         {
+            # The client caps its date picker here: the POST checks against the
+            # server's date, which may lag the browser's by a day across midnight.
+            "today": date.today().isoformat(),
             "last_snapshot_date": last_snapshot_date,
             "snapshot_dates": dates,
             "depots": [

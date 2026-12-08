@@ -190,6 +190,11 @@ function syncDateHint() {
   save.textContent = replaces ? "Replace snapshot" : "Save snapshot";
 }
 
+/** The earlier of two ISO dates; they compare correctly as strings. */
+function minIso(first, second) {
+  return first < second ? first : second;
+}
+
 /** Take over a prefill payload and return how many positions it holds. */
 function applyPrefill(payload) {
   const { date, rows } = snapshotElements();
@@ -210,7 +215,8 @@ function applyPrefill(payload) {
 
   rows.innerHTML = rowsHtml(depots);
 
-  const today = todayIso();
+  // The POST checks against the server's date, which may lag the browser's.
+  const today = minIso(payload.today, todayIso());
   date.max = today;
   date.value = today;
 
