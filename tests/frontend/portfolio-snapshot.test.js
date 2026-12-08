@@ -661,6 +661,52 @@ describe("snapshot form", () => {
     expect(lastBody().date).toBe("2019-12-30");
   });
 
+  it("posts once for a double click while readings are loading", async () => {
+    await openForm();
+    let answerReadings;
+    global.fetch
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerReadings = resolve;
+        }),
+      )
+      .mockResolvedValue(jsonResponse({ success: true }));
+    type(dateInput(), "2019-12-30");
+
+    saveButton().click();
+    saveButton().click();
+    answerReadings(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    const posted = global.fetch.mock.calls.filter(
+      ([url]) => url === "/api/portfolio/snapshot",
+    );
+    expect(posted).toHaveLength(1);
+    expect(showNoticeToast).toHaveBeenCalledTimes(1);
+  });
+
+  it("labels Save for the readings that arrived while it was busy", async () => {
+    await openForm();
+    let answerReadings;
+    global.fetch
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerReadings = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ error: "Refused" }, { ok: false, status: 400 }),
+      );
+    type(dateInput(), "2019-12-30");
+
+    saveButton().click();
+    answerReadings(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(saveButton().disabled).toBe(false);
+    expect(saveButton().textContent).toBe("Replace snapshot");
+  });
+
   it("refuses a first snapshot with no value to carry forward", async () => {
     await openForm(
       prefill({

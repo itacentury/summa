@@ -235,7 +235,9 @@ function syncDateHint() {
 
   hint.classList.toggle("is-warning", warns);
   hint.textContent = hintText(date.value, warns);
-  save.textContent = warns ? "Replace snapshot" : "Save snapshot";
+  // A busy button shows a spinner; saveSnapshot relabels it once done.
+  if (!save.disabled)
+    save.textContent = warns ? "Replace snapshot" : "Save snapshot";
 }
 
 function hintText(isoDate, warns) {
@@ -477,38 +479,44 @@ async function saveSnapshot() {
     return;
   }
 
-  // Validate against the chosen date's readings, not the previous date's.
-  if (!(await awaitChosenReadings())) return;
-  const collected = collectRows();
-  if (collected.error) {
-    showErrorToast(collected.error);
-    collected.field.focus();
-    return;
-  }
-  if (collected.rows.length === 0) {
-    showErrorToast("No positions to record");
-    return;
-  }
-
+  // Busy before the first await, so a second click cannot post again.
   await withBusyButton(save, async () => {
-    try {
-      const response = await sendJson("/api/portfolio/snapshot", "POST", {
-        date: date.value,
-        rows: collected.rows,
-      });
-      if (!response.ok) {
-        // The dialog stays open; the message names the offending row.
-        showErrorToast(await errorMessage(response, "Failed to save snapshot"));
-        return;
-      }
-      closeSnapshotModal();
-      await loadPortfolio();
-      showNoticeToast("Snapshot saved");
-    } catch (error) {
-      console.error("Error saving snapshot:", error);
-      showErrorToast("Failed to save snapshot");
+    // Validate against the chosen date's readings, not the previous date's.
+    if (!(await awaitChosenReadings())) return;
+    const collected = collectRows();
+    if (collected.error) {
+      showErrorToast(collected.error);
+      collected.field.focus();
+      return;
     }
+    if (collected.rows.length === 0) {
+      showErrorToast("No positions to record");
+      return;
+    }
+    await postSnapshot(date.value, collected.rows);
   });
+  // Readings that landed meanwhile may have changed the label behind the spinner.
+  if (positions.size > 0) syncDateHint();
+}
+
+async function postSnapshot(isoDate, rows) {
+  try {
+    const response = await sendJson("/api/portfolio/snapshot", "POST", {
+      date: isoDate,
+      rows,
+    });
+    if (!response.ok) {
+      // The dialog stays open; the message names the offending row.
+      showErrorToast(await errorMessage(response, "Failed to save snapshot"));
+      return;
+    }
+    closeSnapshotModal();
+    await loadPortfolio();
+    showNoticeToast("Snapshot saved");
+  } catch (error) {
+    console.error("Error saving snapshot:", error);
+    showErrorToast("Failed to save snapshot");
+  }
 }
 
 /** Wire the dialog and its triggers; the rows are delegated as they render per open. */
