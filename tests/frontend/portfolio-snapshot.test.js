@@ -1087,6 +1087,57 @@ describe("snapshot form", () => {
     expect(document.activeElement).toBe(fieldOf(11, "deposit"));
   });
 
+  /** Land a closed form's save on the reopened one, its reload held back. */
+  async function reloadHeld(answerOldPost) {
+    let answerReload;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReload = resolve;
+      }),
+    );
+    answerOldPost(jsonResponse({ success: true }));
+    await flushUi();
+    return answerReload;
+  }
+
+  it("keeps a date picked while the form reloads", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const answerReload = await reloadHeld(answerOldPost);
+
+    await chooseDate("2019-12-30");
+    global.fetch.mockResolvedValueOnce(jsonResponse(prefillOn("2019-12-30")));
+    answerReload(jsonResponse(prefill()));
+    await flushUi();
+
+    expect(dateInput().value).toBe("2019-12-30");
+    expect(fieldOf(10, "value").placeholder).toBe("1,000.00");
+    expect(deltaOf(10).textContent).toBe("unchanged");
+    expect(saveButton().textContent).toBe("Replace snapshot");
+  });
+
+  it("keeps the readings of a date picked while a failed reload ran", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const answerReload = await reloadHeld(answerOldPost);
+
+    await chooseDate("2019-12-30");
+    answerReload(Promise.reject(new Error("offline")));
+    await flushUi();
+
+    expect(dateInput().value).toBe("2019-12-30");
+    expect(deltaOf(10).textContent).toBe("unchanged");
+
+    // The rows hold 2019-12-30's readings now, so the old date asks again.
+    await chooseDate("2020-01-06");
+    expect(deltaOf(10).textContent).toBe("carried");
+    expect(saveButton().textContent).toBe("Save snapshot");
+  });
+
   it("locks adding a position while Save is busy", async () => {
     const addPosition = () =>
       snapshotOverlay().querySelector('[data-action="add-position"]');

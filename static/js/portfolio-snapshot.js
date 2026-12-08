@@ -324,8 +324,10 @@ function applyPrefill(payload, entries = null) {
   // The POST checks against the server's date, which may lag the browser's.
   const today = minIso(payload.today, todayIso());
   date.max = today;
-  const keepsDate = Boolean(entries?.date) && entries.date <= today;
-  date.value = keepsDate ? entries.date : minIso(payload.suggested_date, today);
+  // The live field, not the set-aside date: a pick made during the reload wins.
+  const wanted = entries ? date.value : null;
+  const keepsDate = Boolean(wanted) && wanted <= today;
+  date.value = keepsDate ? wanted : minIso(payload.suggested_date, today);
   if (entries) restoreFields(entries.fields);
 
   // The browser's day may lag the server's across midnight, moving the date
@@ -525,10 +527,11 @@ function refocusField(focus) {
 function restoreForm(reload) {
   const { rows } = snapshotElements();
   rows.replaceChildren(reload.rows);
-  // Only readings already in return: a request the reload dropped will never
-  // answer, so Save asks again instead of waiting for it.
-  readingsDate = reload.readingsDate;
-  requestedDate = reload.readingsDate;
+  // Readings applied or asked for during the reload belong to this form and
+  // match `positions`, so they stay. Otherwise only readings already in return:
+  // a request the reload dropped will never answer, so Save asks again.
+  if (readingsDate === null) readingsDate = reload.readingsDate;
+  if (requestedDate === null) requestedDate = readingsDate;
   syncRows();
   refocusField(reload.focus);
 }
