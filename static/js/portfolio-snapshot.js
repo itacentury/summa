@@ -369,14 +369,18 @@ function requestReadings(isoDate) {
  */
 async function awaitChosenReadings(token) {
   const { date } = snapshotElements();
-  await pendingReadings;
-  if (token !== formToken) return false;
-  if (readingsDate === date.value) return true;
-  // Failed, refused, or the date moved while waiting: ask once more.
-  if (requestedDate !== date.value) requestReadings(date.value);
-  await pendingReadings;
-  if (token !== formToken) return false;
-  return readingsDate === date.value;
+  let retried = false;
+  for (;;) {
+    await pendingReadings;
+    if (token !== formToken) return false;
+    if (readingsDate === date.value) return true;
+    // The date moved while waiting; its own request is already on the way.
+    if (requestedDate === date.value) continue;
+    // Failed or refused, and reported: ask once more per save.
+    if (retried) return false;
+    retried = true;
+    requestReadings(date.value);
+  }
 }
 
 /** Fetch the readings for a newly chosen date; the rows follow once they arrive. */

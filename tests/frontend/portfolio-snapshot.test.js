@@ -661,6 +661,36 @@ describe("snapshot form", () => {
     expect(lastBody().date).toBe("2019-12-30");
   });
 
+  it("saves against a date changed twice while the save was waiting", async () => {
+    await openForm();
+    const answers = [];
+    const deferred = () =>
+      new Promise((resolve) => {
+        answers.push(resolve);
+      });
+    global.fetch
+      .mockReturnValueOnce(deferred())
+      .mockReturnValueOnce(deferred())
+      .mockReturnValueOnce(deferred())
+      .mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    type(dateInput(), "2019-12-20");
+    saveButton().click();
+    type(dateInput(), "2019-12-23");
+    answers[0](jsonResponse(prefillOn("2019-12-20")));
+    await flushUi();
+    type(dateInput(), "2019-12-30");
+    // Stale by now: the save must keep waiting instead of giving up quietly.
+    answers[1](jsonResponse(prefillOn("2019-12-23")));
+    await flushUi();
+    answers[2](jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(showErrorToast).not.toHaveBeenCalled();
+    expect(lastRequest()[0]).toBe("/api/portfolio/snapshot");
+    expect(lastBody().date).toBe("2019-12-30");
+  });
+
   it("posts once for a double click while readings are loading", async () => {
     await openForm();
     let answerReadings;
