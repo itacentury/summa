@@ -87,41 +87,59 @@ function reading(date, value, overrides = {}) {
   return { date, value, deposit: 0, fx_rate: 1, carried: false, ...overrides };
 }
 
-/** A prefill with two depots, one of them holding a position without history. */
-function prefill(overrides = {}) {
+/** Each position's recorded weeks, ascending, as the server stores them. */
+function history() {
+  return new Map([
+    [
+      10,
+      [
+        reading("2019-12-23", 900, { deposit: 900 }),
+        reading("2019-12-30", 1000),
+      ],
+    ],
+    [11, [reading("2019-12-30", 216, { fx_rate: 1.08 })]],
+  ]);
+}
+
+/** The week recorded on `isoDate` and the newest one before it, as the server picks them. */
+function readingsOn(weeks, isoDate) {
+  const stored = weeks.find((week) => week.date === isoDate) ?? null;
+  const previous = weeks.findLast((week) => week.date < isoDate) ?? null;
+  return { stored, previous };
+}
+
+/**
+ * The prefill the server answers for `isoDate`: two depots, one of them
+ * holding the positions in `weeks`.
+ */
+function prefillOn(isoDate, weeks = history()) {
+  const position = (id, name, currency) => ({
+    id,
+    name,
+    kind: "etf",
+    currency,
+    ...readingsOn(weeks.get(id), isoDate),
+  });
+  const positions = [
+    position(10, "MSCI World SRI", "EUR"),
+    position(11, "FTSE All-World", "USD"),
+  ];
   return {
     today: todayIso(),
     suggested_date: "2020-01-06",
+    date: isoDate,
+    replaces: positions.some((entry) => entry.stored !== null),
     last_snapshot_date: "2019-12-30",
-    snapshot_dates: ["2019-12-23", "2019-12-30"],
     depots: [
-      {
-        id: 1,
-        name: "Trade Republic",
-        positions: [
-          {
-            id: 10,
-            name: "MSCI World SRI",
-            kind: "etf",
-            currency: "EUR",
-            snapshots: [
-              reading("2019-12-23", 900, { deposit: 900 }),
-              reading("2019-12-30", 1000),
-            ],
-          },
-          {
-            id: 11,
-            name: "FTSE All-World",
-            kind: "etf",
-            currency: "USD",
-            snapshots: [reading("2019-12-30", 216, { fx_rate: 1.08 })],
-          },
-        ],
-      },
+      { id: 1, name: "Trade Republic", positions },
       { id: 2, name: "Deka", positions: [] },
     ],
-    ...overrides,
   };
+}
+
+/** The prefill a fresh open receives: readings on the suggested date. */
+function prefill(overrides = {}) {
+  return { ...prefillOn("2020-01-06"), ...overrides };
 }
 
 const snapshotOverlay = () =>
@@ -149,9 +167,22 @@ function type(input, value) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-/** Open the form and let the prefill request settle. */
-async function openForm(payload = prefill()) {
+/** Pick another date and let the readings request for it settle. */
+async function chooseDate(isoDate, weeks = history()) {
+  global.fetch.mockResolvedValueOnce(jsonResponse(prefillOn(isoDate, weeks)));
+  type(dateInput(), isoDate);
+  await flushUi();
+}
+
+/**
+ * Open the form and let the prefill request settle, along with any readings
+ * request it triggers, answered by `followUps` in order.
+ */
+async function openForm(payload = prefill(), ...followUps) {
   global.fetch.mockResolvedValueOnce(jsonResponse(payload));
+  followUps.forEach((followUp) =>
+    global.fetch.mockResolvedValueOnce(jsonResponse(followUp)),
+  );
   openSnapshotModal();
   await flushUi();
 }
@@ -190,18 +221,26 @@ describe("snapshot form", () => {
   });
 
   it("clamps a suggested date that lies after the cap", async () => {
-    await openForm(prefill({ suggested_date: "2099-01-05" }));
+    await openForm(
+      prefill({ suggested_date: "2099-01-05", date: "2099-01-05" }),
+      prefillOn(todayIso()),
+    );
 
     expect(dateInput().value).toBe(todayIso());
+    // The readings were sent for another date, so the form asks again.
+    expect(lastRequest()[0]).toBe(
+      `/api/portfolio/snapshot/new?date=${todayIso()}`,
+    );
   });
 
   it("caps the date at the server's today when the browser is a day ahead", async () => {
     // Shortly after midnight in Berlin a UTC server is still on yesterday and
     // would reject today's date as lying in the future.
-    await openForm(prefill({ today: "2019-12-31" }));
+    await openForm(prefill({ today: "2019-12-31" }), prefillOn("2019-12-31"));
 
     expect(dateInput().value).toBe("2019-12-31");
     expect(dateInput().max).toBe("2019-12-31");
+    expect(fieldOf(10, "value").placeholder).toBe("1,000.00");
   });
 
   it("shows an untouched row as carried", async () => {
@@ -214,9 +253,9 @@ describe("snapshot form", () => {
   it("marks a row whose previous reading was itself carried", async () => {
     // The two meanings of "carried" live in different cells: the delta speaks
     // about this save, the name cell about the number it compares against.
-    const payload = prefill();
-    payload.depots[0].positions[0].snapshots[1].carried = true;
-    await openForm(payload);
+    const weeks = history();
+    weeks.get(10)[1].carried = true;
+    await openForm(prefillOn("2020-01-06", weeks));
 
     expect(staleOf(10).textContent.trim()).toBe("· last value carried");
     expect(staleOf(10).hidden).toBe(false);
@@ -224,9 +263,9 @@ describe("snapshot form", () => {
   });
 
   it("keeps the carried-previous marker once a real value is typed", async () => {
-    const payload = prefill();
-    payload.depots[0].positions[0].snapshots[1].carried = true;
-    await openForm(payload);
+    const weeks = history();
+    weeks.get(10)[1].carried = true;
+    await openForm(prefillOn("2020-01-06", weeks));
 
     type(fieldOf(10, "value"), "1.100");
 
@@ -253,7 +292,7 @@ describe("snapshot form", () => {
     // date, not from the newest week overall, so the form must do the same.
     await openForm();
 
-    type(dateInput(), "2019-12-27");
+    await chooseDate("2019-12-27");
 
     expect(fieldOf(10, "value").placeholder).toBe("900.00");
     expect(deltaOf(10).textContent).toBe("carried");
@@ -269,7 +308,7 @@ describe("snapshot form", () => {
   it("keeps a recorded week's value when its row stays blank", async () => {
     await openForm();
 
-    type(dateInput(), "2019-12-30");
+    await chooseDate("2019-12-30");
 
     expect(fieldOf(10, "value").placeholder).toBe("1,000.00");
     expect(deltaOf(10).textContent).toBe("unchanged");
@@ -282,17 +321,17 @@ describe("snapshot form", () => {
   it("shows a recorded week's deposit as what a blank deposit keeps", async () => {
     await openForm();
 
-    type(dateInput(), "2019-12-23");
+    await chooseDate("2019-12-23");
     expect(fieldOf(10, "deposit").placeholder).toBe("900.00");
 
     // A new week records no deposit unless one is typed.
-    type(dateInput(), "2020-01-06");
+    await chooseDate("2020-01-06");
     expect(fieldOf(10, "deposit").placeholder).toBe("0.00");
   });
 
   it("measures a deposit-only correction against the kept value", async () => {
     await openForm();
-    type(dateInput(), "2019-12-23");
+    await chooseDate("2019-12-23");
 
     // The stored 900 stays and now counts as a deposit of 800: a 100 gain.
     type(fieldOf(10, "deposit"), "800");
@@ -303,7 +342,7 @@ describe("snapshot form", () => {
 
   it("refuses a blank row on a date before its first reading", async () => {
     await openForm();
-    type(dateInput(), "2019-12-20");
+    await chooseDate("2019-12-20");
 
     saveButton().click();
     await flushUi();
@@ -311,7 +350,8 @@ describe("snapshot form", () => {
     expect(showErrorToast).toHaveBeenCalledWith(
       "MSCI World SRI needs a value for its first snapshot",
     );
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    // The prefill and the readings for the chosen date; nothing was posted.
+    expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
   it("marks an unparseable field and blanks its delta", async () => {
@@ -376,7 +416,7 @@ describe("snapshot form", () => {
   it("announces that a known date is replaced rather than added", async () => {
     await openForm();
 
-    type(dateInput(), "2019-12-30");
+    await chooseDate("2019-12-30");
 
     expect(hint().textContent).toBe(
       "A snapshot for 30.12.2019 already exists — saving replaces it.",
@@ -384,7 +424,7 @@ describe("snapshot form", () => {
     expect(hint().classList.contains("is-warning")).toBe(true);
     expect(saveButton().textContent).toBe("Replace snapshot");
 
-    type(dateInput(), "2020-01-06");
+    await chooseDate("2020-01-06");
     expect(saveButton().textContent).toBe("Save snapshot");
     expect(hint().classList.contains("is-warning")).toBe(false);
   });
@@ -392,7 +432,7 @@ describe("snapshot form", () => {
   it("warns about a recorded week older than the newest one", async () => {
     await openForm();
 
-    type(dateInput(), "2019-12-23");
+    await chooseDate("2019-12-23");
 
     expect(hint().textContent).toBe(
       "A snapshot for 23.12.2019 already exists — saving replaces it.",
@@ -400,11 +440,66 @@ describe("snapshot form", () => {
     expect(saveButton().textContent).toBe("Replace snapshot");
   });
 
+  it("asks the server for the readings of a newly chosen date", async () => {
+    await openForm();
+
+    await chooseDate("2019-12-23");
+
+    expect(lastRequest()[0]).toBe(
+      "/api/portfolio/snapshot/new?date=2019-12-23",
+    );
+    // Typed text survives: only the readings behind the rows change.
+    expect(document.querySelectorAll(".snapshot-row")).toHaveLength(2);
+  });
+
+  it("drops readings that arrive for a date no longer chosen", async () => {
+    await openForm();
+    let answerFirst;
+    global.fetch
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerFirst = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(prefillOn("2020-01-06")));
+
+    type(dateInput(), "2019-12-30");
+    type(dateInput(), "2020-01-06");
+    await flushUi();
+    answerFirst(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(saveButton().textContent).toBe("Save snapshot");
+    expect(deltaOf(10).textContent).toBe("carried");
+  });
+
+  it("saves only once the chosen date's readings are in", async () => {
+    await openForm();
+    let answerReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReadings = resolve;
+      }),
+    );
+    type(dateInput(), "2019-12-20");
+
+    saveButton().click();
+    await flushUi();
+    // Still the suggested date's readings: a blank row would look carried.
+    expect(showErrorToast).not.toHaveBeenCalled();
+
+    answerReadings(jsonResponse(prefillOn("2019-12-20")));
+    await flushUi();
+
+    expect(showErrorToast).toHaveBeenCalledWith(
+      "MSCI World SRI needs a value for its first snapshot",
+    );
+  });
+
   it("refuses a first snapshot with no value to carry forward", async () => {
     await openForm(
       prefill({
         last_snapshot_date: null,
-        snapshot_dates: [],
         depots: [
           {
             id: 1,
@@ -415,7 +510,8 @@ describe("snapshot form", () => {
                 name: "Take-Two",
                 kind: "stock",
                 currency: "USD",
-                snapshots: [],
+                stored: null,
+                previous: null,
               },
             ],
           },
@@ -1033,7 +1129,7 @@ describe("add position", () => {
     // A position added mid-entry has to appear in the form still being filled
     // in, so the prefill is reloaded rather than the view behind it.
     await openForm();
-    type(dateInput(), "2019-12-27");
+    await chooseDate("2019-12-27");
     type(fieldOf(10, "value"), "950");
     global.fetch.mockResolvedValueOnce(jsonResponse(prefill()));
     document
@@ -1046,12 +1142,14 @@ describe("add position", () => {
     document.querySelector('[data-el="position-name"]').value = "Nvidia";
     global.fetch
       .mockResolvedValueOnce(jsonResponse({ success: true, id: 22 }))
-      .mockResolvedValueOnce(jsonResponse(prefill()));
+      .mockResolvedValueOnce(jsonResponse(prefillOn("2019-12-27")));
 
     document.querySelector('[data-el="position-save"]').click();
     await flushUi();
 
-    expect(lastRequest()[0]).toBe("/api/portfolio/snapshot/new");
+    expect(lastRequest()[0]).toBe(
+      "/api/portfolio/snapshot/new?date=2019-12-27",
+    );
     expect(loadPortfolio).not.toHaveBeenCalled();
     // Backfilling a skipped week is exactly when a position turns up missing,
     // so the reload keeps the chosen week and what was typed so far.
@@ -1062,7 +1160,7 @@ describe("add position", () => {
 
   it("suggests a date again on a fresh open", async () => {
     await openForm();
-    type(dateInput(), "2019-12-27");
+    await chooseDate("2019-12-27");
     closeSnapshotModal();
 
     await openForm();

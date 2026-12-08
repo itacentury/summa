@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Final
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, jsonify, request
 
 from summa import config, portfolio
 from summa.db import chunked, db_cursor, placeholders_for
@@ -510,8 +510,10 @@ def get_portfolio() -> ApiResponse:
     )
 
 
-def _prefill_reading(snapshot: portfolio.Snapshot) -> dict[str, Any]:
+def _prefill_reading(snapshot: portfolio.Snapshot | None) -> dict[str, Any] | None:
     """Render one recorded week the entry form may compare against or keep."""
+    if snapshot is None:
+        return None
     return {
         "date": snapshot.date,
         "value": _amount(snapshot.value),
@@ -521,24 +523,50 @@ def _prefill_reading(snapshot: portfolio.Snapshot) -> dict[str, Any]:
     }
 
 
-def _prefill_position(position: portfolio.Position) -> dict[str, Any]:
-    """Render one position for the weekly entry form, with its full history.
-
-    The whole history rather than the newest reading: a backdated week carries
-    from the reading before *it*, so the form picks its baseline per date.
-    """
+def _prefill_position(
+    position: portfolio.Position, readings: portfolio.Readings
+) -> dict[str, Any]:
+    """Render one position for the weekly entry form, with its readings on the chosen date."""
     return {
         "id": position.id,
         "name": position.name,
         "kind": position.kind,
         "currency": position.currency,
-        "snapshots": [_prefill_reading(snapshot) for snapshot in position.snapshots],
+        "stored": _prefill_reading(readings.stored),
+        "previous": _prefill_reading(readings.previous),
     }
 
 
+def _requested_snapshot_date() -> date | None:
+    """Return the date the form asks readings for, or None for the suggestion.
+
+    A malformed value is rejected rather than replaced: readings for a date the
+    client did not ask about would be compared against the wrong week.
+    """
+    raw: str = request.args.get("date", "")
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        raise ValidationError(
+            "Query parameter 'date' must be an ISO date (YYYY-MM-DD)", field="date"
+        ) from None
+
+
 @portfolio_bp.route("/api/portfolio/snapshot/new", methods=["GET"])
-def get_snapshot_prefill() -> Response:
-    """Return the prefill for the weekly snapshot form: active positions per depot."""
+def get_snapshot_prefill() -> ApiResponse:
+    """Return the prefill for the weekly snapshot form: active positions per depot.
+
+    Each position carries only the readings for one date, the requested one or,
+    without (or past today), the suggested one: the form fetches again when the
+    user picks another date, so the payload never grows with the history.
+    """
+    try:
+        requested: date | None = _requested_snapshot_date()
+    except ValidationError as e:
+        return error_response(e.message, 400)
+
     with db_cursor() as cursor:
         depots: list[portfolio.Depot] = _load_depots(cursor, None)
         positions: list[portfolio.Position] = _load_positions(
@@ -550,26 +578,36 @@ def get_snapshot_prefill() -> Response:
         position for position in positions if position.closed_at is None
     ]
 
-    grouped: dict[int, list[dict[str, Any]]] = {depot.id: [] for depot in depots}
-    for position in active:
-        grouped[position.depot_id].append(_prefill_position(position))
-
-    # All dates, not just the newest: the form warns on any backdated overwrite.
-    dates: list[str] = portfolio.snapshot_dates(active, None)
-    last_snapshot_date: str | None = dates[-1] if dates else None
+    last_snapshot_date: str | None = max(
+        (position.snapshots[-1].date for position in active if position.snapshots),
+        default=None,
+    )
     # Read once, so the suggestion can never lie after the `today` sent with it.
     today: date = date.today()
+    suggested_date: str = portfolio.suggested_snapshot_date(last_snapshot_date, today)
+    chosen_date: str = suggested_date
+    if requested is not None and requested <= today:
+        chosen_date = requested.isoformat()
+
+    grouped: dict[int, list[dict[str, Any]]] = {depot.id: [] for depot in depots}
+    replaces: bool = False
+    for position in active:
+        readings: portfolio.Readings = portfolio.readings_on(
+            position.snapshots, chosen_date
+        )
+        replaces = replaces or readings.stored is not None
+        grouped[position.depot_id].append(_prefill_position(position, readings))
 
     return jsonify(
         {
             # The client caps its date picker here: the POST checks against the
             # server's date, which may lag the browser's by a day across midnight.
             "today": today.isoformat(),
-            "suggested_date": portfolio.suggested_snapshot_date(
-                last_snapshot_date, today
-            ),
+            "suggested_date": suggested_date,
+            "date": chosen_date,
+            # Any active position recorded on the date: saving replaces that week.
+            "replaces": replaces,
             "last_snapshot_date": last_snapshot_date,
-            "snapshot_dates": dates,
             "depots": [
                 {"id": depot.id, "name": depot.name, "positions": grouped[depot.id]}
                 for depot in depots

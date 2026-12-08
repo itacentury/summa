@@ -26,6 +26,7 @@ from summa.portfolio import (
     invested_eur,
     is_currency_code,
     range_start,
+    readings_on,
     rebase_to_grid,
     snapshot_dates,
     suggested_snapshot_date,
@@ -507,6 +508,33 @@ def test_range_start_clamps_to_a_shorter_month() -> None:
 def test_suggested_snapshot_date(last_snapshot_date: str | None, expected: str) -> None:
     """At least one week from the last snapshot, never past today."""
     assert suggested_snapshot_date(last_snapshot_date, date(2026, 12, 8)) == expected
+
+
+@pytest.mark.parametrize(
+    ("iso_date", "stored_date", "previous_date"),
+    [
+        ("2026-11-30", None, None),
+        ("2026-12-07", "2026-12-07", None),
+        ("2026-12-10", None, "2026-12-07"),
+        ("2026-12-14", "2026-12-14", "2026-12-07"),
+        ("2026-12-28", None, "2026-12-21"),
+    ],
+    ids=["before-history", "first-week", "between-weeks", "recorded-week", "after"],
+)
+def test_readings_on(
+    iso_date: str, stored_date: str | None, previous_date: str | None
+) -> None:
+    """The week recorded on the date and the newest one strictly before it."""
+    snapshots: list[Snapshot] = [
+        _snapshot("2026-12-07", 100.0),
+        _snapshot("2026-12-14", 110.0),
+        _snapshot("2026-12-21", 120.0),
+    ]
+
+    readings = readings_on(snapshots, iso_date)
+
+    assert (readings.stored.date if readings.stored else None) == stored_date
+    assert (readings.previous.date if readings.previous else None) == previous_date
 
 
 TODAY: date = date(2026, 9, 14)

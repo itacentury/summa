@@ -22,14 +22,21 @@ import {
 import { loadPortfolio } from "./portfolio.js";
 import { openPositionModal } from "./portfolio-position.js";
 
-// The open form's prefilled positions: what the delta and total need beyond the DOM.
+// The open form's prefilled positions, each with its `stored` and `previous`
+// reading on the chosen date: what the delta and total need beyond the DOM.
 const positions = new Map();
 
-// Lets re-entering any covered date, not just the newest, warn that it
-// replaces; the server upserts silently.
-const knownDates = new Set();
+// Whether the chosen date already has a snapshot, so the form can warn that
+// saving replaces it; the server upserts silently.
+let replaces = false;
 
 let lastSnapshotDate = null;
+
+// The date whose readings were asked for last; an answer for any other is stale.
+let requestedDate = null;
+
+// Settles once the readings for the chosen date are in; saving waits for it.
+let pendingReadings = Promise.resolve();
 
 const CURRENCY_SYMBOLS = new Map([
   ["EUR", "€"],
@@ -61,19 +68,9 @@ function currencySymbol(currency) {
   return CURRENCY_SYMBOLS.get(currency) ?? currency;
 }
 
-/**
- * The week already recorded on `isoDate` and the newest one before it: what the
- * server keeps or carries forward for a blank row on that date. `snapshots` is
- * ascending.
- */
-function readingsFor(position, isoDate) {
-  let previous = null;
-  let stored = null;
-  for (const reading of position.snapshots) {
-    if (reading.date < isoDate) previous = reading;
-    else if (reading.date === isoDate) stored = reading;
-  }
-  return { stored, previous };
+function prefillUrl(isoDate) {
+  const base = "/api/portfolio/snapshot/new";
+  return isoDate ? `${base}?date=${encodeURIComponent(isoDate)}` : base;
 }
 
 /** What a blank value field records: the week's stored reading, else the carried one. */
@@ -130,11 +127,6 @@ function rowElements(row) {
   };
 }
 
-/** The readings for the date currently chosen in the form. */
-function readingsForChosenDate(position) {
-  return readingsFor(position, snapshotElements().date.value);
-}
-
 /**
  * Recompute one row against the chosen date. The placeholders are what a blank
  * field records; the delta, `value − previous − deposit`, matches the backend's
@@ -144,8 +136,8 @@ function updateRow(row) {
   const { position, valueInput, depositInput, delta, stale } = rowElements(row);
   if (!position) return;
 
-  const { stored, previous } = readingsForChosenDate(position);
-  const kept = keptReading({ stored, previous });
+  const { stored, previous } = position;
+  const kept = keptReading(position);
   valueInput.placeholder = kept ? formatAmount(kept.value) : "";
   // A blank deposit on a recorded week keeps the stored one, as on the server.
   depositInput.placeholder = stored ? formatAmount(stored.deposit) : "0.00";
@@ -194,7 +186,7 @@ function updateTotal() {
   for (const row of rows.querySelectorAll(".snapshot-row")) {
     const { position, valueInput } = rowElements(row);
     if (!position) continue;
-    const kept = keptReading(readingsForChosenDate(position));
+    const kept = keptReading(position);
     const value = parseAmountInput(valueInput.value);
     const effective =
       value === null || Number.isNaN(value) ? kept?.value : value;
@@ -218,7 +210,6 @@ function baseHint() {
  */
 function syncDateHint() {
   const { date, hint, save } = snapshotElements();
-  const replaces = knownDates.has(date.value);
 
   hint.classList.toggle("is-warning", replaces);
   hint.textContent = replaces
@@ -266,11 +257,9 @@ function applyPrefill(payload, entries = null) {
   const { date, rows } = snapshotElements();
 
   positions.clear();
-  knownDates.clear();
+  replaces = payload.replaces;
   lastSnapshotDate = payload.last_snapshot_date;
-  payload.snapshot_dates.forEach((snapshotDate) =>
-    knownDates.add(snapshotDate),
-  );
+  requestedDate = payload.date;
 
   const depots = payload.depots.filter((depot) => depot.positions.length > 0);
   depots.forEach((depot) => {
@@ -289,7 +278,48 @@ function applyPrefill(payload, entries = null) {
   if (entries) restoreFields(entries.fields);
 
   syncRows();
+  // The browser's day may lag the server's across midnight, moving the date
+  // off the one the readings were sent for.
+  if (date.value !== payload.date) requestReadings(date.value);
   return positions.size;
+}
+
+/** Take over readings for another date, leaving the rows and typed text alone. */
+function applyReadings(payload) {
+  replaces = payload.replaces;
+  payload.depots.forEach((depot) => {
+    depot.positions.forEach(({ id, stored, previous }) => {
+      const known = positions.get(id);
+      if (known) positions.set(id, { ...known, stored, previous });
+    });
+  });
+}
+
+async function fetchReadings(isoDate) {
+  try {
+    const response = await apiFetch(prefillUrl(isoDate));
+    if (!response.ok) throw new Error(`Readings failed: ${response.status}`);
+    const payload = await response.json();
+    // A later date change or a closed form has made this answer stale.
+    if (isoDate !== requestedDate || payload.date !== isoDate) return;
+    applyReadings(payload);
+    syncRows();
+  } catch (error) {
+    console.error("Error loading snapshot readings:", error);
+    showErrorToast("Failed to load the chosen week");
+  }
+}
+
+function requestReadings(isoDate) {
+  requestedDate = isoDate;
+  pendingReadings = fetchReadings(isoDate);
+}
+
+/** Fetch the readings for a newly chosen date; the rows follow once they arrive. */
+function onDateChanged() {
+  const { date } = snapshotElements();
+  if (!date.value || date.value === requestedDate) return;
+  requestReadings(date.value);
 }
 
 /** Re-derive every row, the total and the hint, e.g. after the date changed. */
@@ -310,9 +340,11 @@ async function loadPrefill({ keepEntries = false } = {}) {
   const entries = keepEntries ? captureEntries() : null;
   rows.innerHTML =
     '<div class="snapshot-loading"><div class="spinner"></div></div>';
+  // Any readings still on their way belong to the form being replaced.
+  requestedDate = null;
 
   try {
-    const response = await apiFetch("/api/portfolio/snapshot/new");
+    const response = await apiFetch(prefillUrl(entries?.date));
     if (!response.ok) throw new Error(`Prefill failed: ${response.status}`);
     const count = applyPrefill(await response.json(), entries);
     if (count === 0) {
@@ -341,6 +373,7 @@ export function closeSnapshotModal() {
   hideOverlay(elements.overlay);
   elements.rows.innerHTML = "";
   positions.clear();
+  requestedDate = null;
 }
 
 /**
@@ -361,8 +394,7 @@ function collectRows() {
       return { error: "Enter a valid value", field: valueInput };
     if (Number.isNaN(deposit))
       return { error: "Enter a valid deposit", field: depositInput };
-    const { stored, previous } = readingsForChosenDate(position);
-    if (value === null && !stored && !previous)
+    if (value === null && !keptReading(position))
       return {
         error: `${position.name} needs a value for its first snapshot`,
         field: valueInput,
@@ -385,6 +417,8 @@ async function saveSnapshot() {
     return;
   }
 
+  // Validate against the chosen date's readings, not the previous date's.
+  await pendingReadings;
   const collected = collectRows();
   if (collected.error) {
     showErrorToast(collected.error);
@@ -453,6 +487,6 @@ export function setupSnapshotListeners() {
     updateTotal();
   });
 
-  date.addEventListener("input", syncRows);
-  date.addEventListener("change", syncRows);
+  date.addEventListener("input", onDateChanged);
+  date.addEventListener("change", onDateChanged);
 }

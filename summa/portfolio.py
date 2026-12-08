@@ -413,6 +413,35 @@ def suggested_snapshot_date(last_snapshot_date: str | None, today: date) -> str:
 
 
 @dataclass(frozen=True)
+class Readings:
+    """What a snapshot on one date replaces and what it carries forward from.
+
+    :param stored: the reading already recorded on that date, if any.
+    :param previous: the newest reading before that date, if any.
+    """
+
+    stored: Snapshot | None
+    previous: Snapshot | None
+
+
+def readings_on(snapshots: Sequence[Snapshot], iso_date: str) -> Readings:
+    """Return the readings a snapshot on `iso_date` is measured against.
+
+    :param snapshots: ascending by date.
+    """
+    stored: Snapshot | None = None
+    previous: Snapshot | None = None
+    for snapshot in snapshots:
+        if snapshot.date < iso_date:
+            previous = snapshot
+        elif snapshot.date == iso_date:
+            stored = snapshot
+        else:
+            break
+    return Readings(stored=stored, previous=previous)
+
+
+@dataclass(frozen=True)
 class ChartWindow:
     """The x-axis span of the chart, independent of which dates carry data."""
 
