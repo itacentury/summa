@@ -1057,6 +1057,30 @@ describe("snapshot form", () => {
     expect(deltaOf(10).textContent).toBe("+200.00");
   });
 
+  it("locks adding a position while Save is busy", async () => {
+    const addPosition = () =>
+      snapshotOverlay().querySelector('[data-action="add-position"]');
+    await openForm();
+    let answerReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReadings = resolve;
+      }),
+    );
+    type(dateInput(), "2019-12-30");
+    saveButton().click();
+    await flushUi();
+
+    expect(addPosition().disabled).toBe(true);
+
+    global.fetch.mockResolvedValueOnce(
+      jsonResponse({ error: "Refused" }, { ok: false, status: 400 }),
+    );
+    answerReadings(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+    expect(addPosition().disabled).toBe(false);
+  });
+
   it("labels Save for the readings that arrived while it was busy", async () => {
     await openForm();
     let answerReadings;

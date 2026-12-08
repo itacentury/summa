@@ -71,6 +71,7 @@ function snapshotElements() {
     rows: overlay.querySelector('[data-el="snapshot-rows"]'),
     total: overlay.querySelector('[data-el="snapshot-total"]'),
     save: overlay.querySelector('[data-el="snapshot-save"]'),
+    addPosition: overlay.querySelector('[data-action="add-position"]'),
   };
 }
 
@@ -521,9 +522,10 @@ function retireForm() {
 
 /** End Save's busy state; `syncDateHint` relabels it once readings are in. */
 function releaseSave() {
-  const { save } = snapshotElements();
+  const { save, addPosition } = snapshotElements();
   save.disabled = false;
   save.textContent = "Save snapshot";
+  addPosition.disabled = false;
 }
 
 /** Open the dialog first, so focus and the spinner land inside it, then fill it. */
@@ -578,7 +580,7 @@ function collectRows() {
  * the server's gain arithmetic on the client.
  */
 async function saveSnapshot() {
-  const { date, save } = snapshotElements();
+  const { date, save, addPosition } = snapshotElements();
   if (!date.value) {
     showErrorToast("Pick a date");
     date.focus();
@@ -590,6 +592,8 @@ async function saveSnapshot() {
   // Busy before the first await, so a second click cannot post again.
   save.innerHTML = '<div class="spinner"></div>';
   save.disabled = true;
+  // Its reload would retire the form, dropping this save without a word.
+  addPosition.disabled = true;
   try {
     await postChosen(token);
   } finally {
