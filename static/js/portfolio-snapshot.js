@@ -404,8 +404,10 @@ function onDateChanged() {
   const { date } = snapshotElements();
   if (!date.value || date.value === requestedDate) return;
   if (date.value === readingsDate) {
-    // The rows already hold its readings; any answer still on its way is stale.
+    // The rows already hold its readings; any answer still on its way is
+    // stale, so Save must not wait for it.
     requestedDate = date.value;
+    pendingReadings = Promise.resolve();
     syncRows();
     return;
   }

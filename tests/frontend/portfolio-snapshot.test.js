@@ -708,6 +708,23 @@ describe("snapshot form", () => {
     expect(lastBody().date).toBe("2019-12-30");
   });
 
+  it("saves without waiting for a request for a date left behind", async () => {
+    await openForm();
+    // Never answers, like a request stuck until a network timeout.
+    global.fetch
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(jsonResponse({ success: true }));
+    type(dateInput(), "2019-12-30");
+    type(dateInput(), "2020-01-06");
+
+    saveButton().click();
+    await flushUi();
+
+    expect(lastRequest()[0]).toBe("/api/portfolio/snapshot");
+    expect(lastBody().date).toBe("2020-01-06");
+    expect(showNoticeToast).toHaveBeenCalledWith("Snapshot saved");
+  });
+
   it("asks for a date when it is cleared while Save waits", async () => {
     await openForm();
     let answerReadings;
