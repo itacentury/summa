@@ -49,6 +49,10 @@ let savingToken = null;
 // Whether that form's prefill predates another form's save that landed meanwhile.
 let staleAfterSave = false;
 
+// The form a reload under way has set aside; a reload started meanwhile finds
+// only its spinner, so it takes this over.
+let pendingReload = null;
+
 const CURRENCY_SYMBOLS = new Map([
   ["EUR", "€"],
   ["USD", "$"],
@@ -444,10 +448,11 @@ function syncRows() {
 async function loadPrefill({ keepEntries = false } = {}) {
   const { rows } = snapshotElements();
   // Set aside before the spinner replaces the rows they live in.
-  const reload = keepEntries ? setAsideForm() : null;
+  const reload = keepEntries ? (pendingReload ?? setAsideForm()) : null;
   rows.innerHTML =
     '<div class="snapshot-loading"><div class="spinner"></div></div>';
   retireForm();
+  pendingReload = reload;
   const token = formToken;
 
   try {
@@ -456,6 +461,7 @@ async function loadPrefill({ keepEntries = false } = {}) {
     const payload = await response.json();
     // A reload or a close since has made this answer stale.
     if (token !== formToken) return;
+    pendingReload = null;
     const count = applyPrefill(payload, reload?.entries ?? null);
     if (count === 0) {
       closeSnapshotModal();
@@ -463,6 +469,7 @@ async function loadPrefill({ keepEntries = false } = {}) {
     }
   } catch (error) {
     if (token !== formToken) return;
+    pendingReload = null;
     console.error("Error loading snapshot prefill:", error);
     // Only the reload failed; the form it would have refreshed is still usable.
     if (reload) {
@@ -508,6 +515,7 @@ function retireForm() {
   readingsDate = null;
   refusal = null;
   staleAfterSave = false;
+  pendingReload = null;
   releaseSave();
 }
 

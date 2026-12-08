@@ -1029,6 +1029,34 @@ describe("snapshot form", () => {
     expect(snapshotOverlay().classList.contains("active")).toBe(false);
   });
 
+  it("keeps typed entries when a second reload starts during the first", async () => {
+    await openForm();
+    const answerFirstPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const answerSecondPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    type(fieldOf(10, "value"), "1.200");
+
+    let answerFirstReload;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerFirstReload = resolve;
+      }),
+    );
+    answerFirstPost(jsonResponse({ success: true }));
+    await flushUi();
+    global.fetch.mockResolvedValueOnce(jsonResponse(prefill()));
+    answerSecondPost(jsonResponse({ success: true }));
+    await flushUi();
+    answerFirstReload(jsonResponse(prefill()));
+    await flushUi();
+
+    expect(fieldOf(10, "value").value).toBe("1.200");
+    expect(deltaOf(10).textContent).toBe("+200.00");
+  });
+
   it("labels Save for the readings that arrived while it was busy", async () => {
     await openForm();
     let answerReadings;
