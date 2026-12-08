@@ -1884,6 +1884,50 @@ describe("add position", () => {
     expect(deltaOf(10).textContent).toBe("+50.00");
   });
 
+  it("lets a running save finish before an added position reloads the form", async () => {
+    await openForm();
+    global.fetch.mockResolvedValueOnce(jsonResponse(prefill()));
+    document
+      .querySelector(
+        '[data-el="portfolio-snapshot-modal"] [data-action="add-position"]',
+      )
+      .click();
+    await flushUi();
+
+    document.querySelector('[data-el="position-name"]').value = "Nvidia";
+    let answerPosition;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerPosition = resolve;
+      }),
+    );
+    document.querySelector('[data-el="position-save"]').click();
+    await flushUi();
+    // Esc while the position POST is out, then back to the snapshot form.
+    positionOverlay().querySelector(".modal-close").click();
+
+    let answerPost;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerPost = resolve;
+      }),
+    );
+    saveButton().click();
+    await flushUi();
+    const requests = global.fetch.mock.calls.length;
+
+    answerPosition(jsonResponse({ success: true, id: 22 }));
+    await flushUi();
+    expect(global.fetch).toHaveBeenCalledTimes(requests);
+    expect(saveButton().disabled).toBe(true);
+
+    answerPost(jsonResponse({ success: true }));
+    await flushUi();
+    expect(global.fetch).toHaveBeenCalledTimes(requests);
+    expect(snapshotOverlay().classList.contains("active")).toBe(false);
+    expect(showNoticeToast).toHaveBeenCalledWith("Snapshot saved");
+  });
+
   it("suggests a date again on a fresh open", async () => {
     await openForm();
     await chooseDate("2019-12-27");

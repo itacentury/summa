@@ -655,15 +655,15 @@ async function saveSnapshot() {
 }
 
 /**
- * Reload the open form after another form's save landed. Reloading retires the
+ * Reload the open form after a save elsewhere landed. Reloading retires the
  * form, so while its own save is under way the reload waits for that save.
  */
-function refreshOpenForm() {
+function refreshOpenForm({ keepEntries = positions.size > 0 } = {}) {
   if (savingToken === formToken) {
     staleAfterSave = true;
     return;
   }
-  loadPrefill({ keepEntries: positions.size > 0 });
+  loadPrefill({ keepEntries });
 }
 
 /** Post the chosen date's rows once they are readable; quiet if `token` is retired. */
@@ -733,7 +733,7 @@ export function setupSnapshotListeners() {
     .querySelector('[data-action="add-position"]')
     .addEventListener("click", () =>
       openPositionModal({
-        onSaved: () => loadPrefill({ keepEntries: true }),
+        onSaved: () => refreshOpenForm({ keepEntries: true }),
       }),
     );
 
