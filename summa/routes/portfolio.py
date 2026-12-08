@@ -578,10 +578,8 @@ def get_snapshot_prefill() -> ApiResponse:
         position for position in positions if position.closed_at is None
     ]
 
-    last_snapshot_date: str | None = max(
-        (position.snapshots[-1].date for position in active if position.snapshots),
-        default=None,
-    )
+    recorded_dates: list[str] = portfolio.snapshot_dates(active, None)
+    last_snapshot_date: str | None = recorded_dates[-1] if recorded_dates else None
     # Read once, so the suggestion can never lie after the `today` sent with it.
     today: date = date.today()
     suggested_date: str = portfolio.suggested_snapshot_date(last_snapshot_date, today)
