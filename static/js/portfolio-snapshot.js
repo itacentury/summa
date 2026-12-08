@@ -41,6 +41,10 @@ let readingsDate = null;
 // Settles once the readings for the chosen date are in; saving waits for it.
 let pendingReadings = Promise.resolve();
 
+// The date the server refused as past its today, with that today: unlike a
+// failed load, asking again cannot help.
+let refusal = null;
+
 // Names the form currently open; a save started on another must not act on it.
 let formToken = 0;
 
@@ -243,12 +247,17 @@ function syncDateHint() {
     save.textContent = warns ? "Replace snapshot" : "Save snapshot";
 }
 
+function refusalMessage() {
+  return `Pick a date up to ${formatDateDots(refusal.today)}`;
+}
+
 function hintText(isoDate, warns) {
   const day = formatDateDots(isoDate);
   if (warns)
     return `A snapshot for ${day} already exists — saving replaces it.`;
   if (!readingsPending()) return baseHint();
   if (requestedDate === isoDate) return `Loading the week of ${day}…`;
+  if (refusal?.date === isoDate) return `${refusalMessage()}.`;
   return `Couldn't load the week of ${day} — saving tries again.`;
 }
 
@@ -341,8 +350,9 @@ async function fetchReadings(isoDate) {
     // Past its today the server answers with the suggestion instead.
     if (payload.date !== isoDate) {
       requestedDate = null;
+      refusal = { date: isoDate, today: payload.today };
       syncDateHint();
-      showErrorToast(`Pick a date up to ${formatDateDots(payload.today)}`);
+      showErrorToast(refusalMessage());
       return;
     }
     applyReadings(payload);
@@ -376,7 +386,11 @@ async function awaitChosenReadings(token) {
     if (readingsDate === date.value) return true;
     // The date moved while waiting; its own request is already on the way.
     if (requestedDate === date.value) continue;
-    // Failed or refused, and reported: ask once more per save.
+    if (refusal?.date === date.value) {
+      showErrorToast(refusalMessage());
+      return false;
+    }
+    // Failed and reported: ask once more per save.
     if (retried) return false;
     retried = true;
     requestReadings(date.value);
@@ -413,6 +427,7 @@ async function loadPrefill({ keepEntries = false } = {}) {
   formToken += 1;
   requestedDate = null;
   readingsDate = null;
+  refusal = null;
 
   try {
     const response = await apiFetch(prefillUrl(entries?.date));
@@ -447,6 +462,7 @@ export function closeSnapshotModal() {
   formToken += 1;
   requestedDate = null;
   readingsDate = null;
+  refusal = null;
 }
 
 /**

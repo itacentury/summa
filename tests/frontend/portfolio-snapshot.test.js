@@ -616,16 +616,16 @@ describe("snapshot form", () => {
     type(dateInput(), "2099-01-05");
     await flushUi();
 
-    expect(showErrorToast).toHaveBeenCalledWith(
-      `Pick a date up to ${todayIso().split("-").reverse().join(".")}`,
-    );
+    const refusal = `Pick a date up to ${todayIso().split("-").reverse().join(".")}`;
+    expect(showErrorToast).toHaveBeenCalledWith(refusal);
+    // No retry can succeed, so the hint promises none.
+    expect(hint().textContent).toBe(`${refusal}.`);
     saveButton().click();
     await flushUi();
 
-    const posted = global.fetch.mock.calls.filter(
-      ([url]) => url === "/api/portfolio/snapshot",
-    );
-    expect(posted).toHaveLength(0);
+    expect(showErrorToast).toHaveBeenCalledTimes(2);
+    // The prefill and the one refused readings request; nothing asked again.
+    expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
   it("saves against a date changed while the save was waiting", async () => {
