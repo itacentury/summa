@@ -513,6 +513,112 @@ describe("snapshot form", () => {
     );
   });
 
+  it("asks again when a date is picked again after its readings failed", async () => {
+    await openForm();
+    global.fetch.mockResolvedValueOnce(
+      jsonResponse({}, { ok: false, status: 500 }),
+    );
+    type(dateInput(), "2019-12-30");
+    await flushUi();
+    expect(showErrorToast).toHaveBeenCalledWith(
+      "Failed to load the chosen week",
+    );
+
+    await chooseDate("2019-12-30");
+
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(saveButton().textContent).toBe("Replace snapshot");
+  });
+
+  it("fetches failed readings again before saving", async () => {
+    await openForm();
+    global.fetch.mockResolvedValueOnce(
+      jsonResponse({}, { ok: false, status: 500 }),
+    );
+    type(dateInput(), "2019-12-30");
+    await flushUi();
+
+    global.fetch
+      .mockResolvedValueOnce(jsonResponse(prefillOn("2019-12-30")))
+      .mockResolvedValueOnce(jsonResponse({ success: true }));
+    saveButton().click();
+    await flushUi();
+
+    expect(global.fetch.mock.calls[2][0]).toBe(
+      "/api/portfolio/snapshot/new?date=2019-12-30",
+    );
+    expect(lastRequest()[0]).toBe("/api/portfolio/snapshot");
+    expect(lastBody().date).toBe("2019-12-30");
+  });
+
+  it("posts nothing while the chosen date's readings keep failing", async () => {
+    await openForm();
+    global.fetch.mockResolvedValue(
+      jsonResponse({}, { ok: false, status: 500 }),
+    );
+    type(dateInput(), "2019-12-30");
+    await flushUi();
+
+    saveButton().click();
+    await flushUi();
+
+    const posted = global.fetch.mock.calls.filter(
+      ([url]) => url === "/api/portfolio/snapshot",
+    );
+    expect(posted).toHaveLength(0);
+  });
+
+  it("refuses a date the server answers with another week for", async () => {
+    await openForm();
+    global.fetch.mockResolvedValue(jsonResponse(prefillOn("2020-01-06")));
+    type(dateInput(), "2099-01-05");
+    await flushUi();
+
+    expect(showErrorToast).toHaveBeenCalledWith(
+      `Pick a date up to ${todayIso().split("-").reverse().join(".")}`,
+    );
+    saveButton().click();
+    await flushUi();
+
+    const posted = global.fetch.mock.calls.filter(
+      ([url]) => url === "/api/portfolio/snapshot",
+    );
+    expect(posted).toHaveLength(0);
+  });
+
+  it("saves against a date changed while the save was waiting", async () => {
+    await openForm();
+    let answerFirst;
+    let answerSecond;
+    global.fetch
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerFirst = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerSecond = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    type(dateInput(), "2019-12-20");
+    saveButton().click();
+    type(dateInput(), "2019-12-30");
+    answerFirst(jsonResponse(prefillOn("2019-12-20")));
+    await flushUi();
+    // The rows still hold 2020-01-06's readings, which must not be posted.
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    answerSecond(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    // Against 2019-12-20 both blank rows would lack a first value.
+    expect(showErrorToast).not.toHaveBeenCalled();
+    expect(lastRequest()[0]).toBe("/api/portfolio/snapshot");
+    expect(lastBody().date).toBe("2019-12-30");
+  });
+
   it("refuses a first snapshot with no value to carry forward", async () => {
     await openForm(
       prefill({

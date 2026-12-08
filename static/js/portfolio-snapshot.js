@@ -35,6 +35,9 @@ let lastSnapshotDate = null;
 // The date whose readings were asked for last; an answer for any other is stale.
 let requestedDate = null;
 
+// The date the rows' readings belong to; anything else must not be saved.
+let readingsDate = null;
+
 // Settles once the readings for the chosen date are in; saving waits for it.
 let pendingReadings = Promise.resolve();
 
@@ -260,6 +263,7 @@ function applyPrefill(payload, entries = null) {
   replaces = payload.replaces;
   lastSnapshotDate = payload.last_snapshot_date;
   requestedDate = payload.date;
+  readingsDate = payload.date;
 
   const depots = payload.depots.filter((depot) => depot.positions.length > 0);
   depots.forEach((depot) => {
@@ -287,6 +291,7 @@ function applyPrefill(payload, entries = null) {
 /** Take over readings for another date, leaving the rows and typed text alone. */
 function applyReadings(payload) {
   replaces = payload.replaces;
+  readingsDate = payload.date;
   payload.depots.forEach((depot) => {
     depot.positions.forEach(({ id, stored, previous }) => {
       const known = positions.get(id);
@@ -301,13 +306,21 @@ async function fetchReadings(isoDate) {
     if (!response.ok) throw new Error(`Readings failed: ${response.status}`);
     const payload = await response.json();
     // A later date change or a closed form has made this answer stale.
-    if (isoDate !== requestedDate || payload.date !== isoDate) return;
+    if (isoDate !== requestedDate) return;
+    // Past its today the server answers with the suggestion instead.
+    if (payload.date !== isoDate) {
+      requestedDate = null;
+      showErrorToast(`Pick a date up to ${formatDateDots(payload.today)}`);
+      return;
+    }
     applyReadings(payload);
     syncRows();
   } catch (error) {
     // Nobody is waiting for a date no longer chosen or a closed form.
     if (isoDate !== requestedDate) return;
     console.error("Error loading snapshot readings:", error);
+    // Forget the request, so picking the date again retries it.
+    requestedDate = null;
     showErrorToast("Failed to load the chosen week");
   }
 }
@@ -315,6 +328,20 @@ async function fetchReadings(isoDate) {
 function requestReadings(isoDate) {
   requestedDate = isoDate;
   pendingReadings = fetchReadings(isoDate);
+}
+
+/**
+ * Wait for the chosen date's readings; false when they could not be had, which
+ * `fetchReadings` has already reported.
+ */
+async function awaitChosenReadings() {
+  const { date } = snapshotElements();
+  await pendingReadings;
+  if (readingsDate === date.value) return true;
+  // Failed, refused, or the date moved while waiting: ask once more.
+  if (requestedDate !== date.value) requestReadings(date.value);
+  await pendingReadings;
+  return readingsDate === date.value;
 }
 
 /** Fetch the readings for a newly chosen date; the rows follow once they arrive. */
@@ -344,6 +371,7 @@ async function loadPrefill({ keepEntries = false } = {}) {
     '<div class="snapshot-loading"><div class="spinner"></div></div>';
   // Any readings still on their way belong to the form being replaced.
   requestedDate = null;
+  readingsDate = null;
 
   try {
     const response = await apiFetch(prefillUrl(entries?.date));
@@ -376,6 +404,7 @@ export function closeSnapshotModal() {
   elements.rows.innerHTML = "";
   positions.clear();
   requestedDate = null;
+  readingsDate = null;
 }
 
 /**
@@ -420,7 +449,7 @@ async function saveSnapshot() {
   }
 
   // Validate against the chosen date's readings, not the previous date's.
-  await pendingReadings;
+  if (!(await awaitChosenReadings())) return;
   const collected = collectRows();
   if (collected.error) {
     showErrorToast(collected.error);
