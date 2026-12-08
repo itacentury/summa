@@ -81,6 +81,11 @@ const markup = `
   </div>
 `;
 
+/** One recorded week of a position, as the prefill sends it. */
+function reading(date, value, overrides = {}) {
+  return { date, value, deposit: 0, fx_rate: 1, carried: false, ...overrides };
+}
+
 /** A prefill with two depots, one of them holding a position without history. */
 function prefill(overrides = {}) {
   return {
@@ -98,20 +103,17 @@ function prefill(overrides = {}) {
             name: "MSCI World SRI",
             kind: "etf",
             currency: "EUR",
-            previous_value: 1000,
-            previous_fx_rate: 1,
-            previous_date: "2019-12-30",
-            previous_carried: false,
+            snapshots: [
+              reading("2019-12-23", 900, { deposit: 900 }),
+              reading("2019-12-30", 1000),
+            ],
           },
           {
             id: 11,
             name: "FTSE All-World",
             kind: "etf",
             currency: "USD",
-            previous_value: 216,
-            previous_fx_rate: 1.08,
-            previous_date: "2019-12-30",
-            previous_carried: false,
+            snapshots: [reading("2019-12-30", 216, { fx_rate: 1.08 })],
           },
         ],
       },
@@ -212,23 +214,24 @@ describe("snapshot form", () => {
     // The two meanings of "carried" live in different cells: the delta speaks
     // about this save, the name cell about the number it compares against.
     const payload = prefill();
-    payload.depots[0].positions[0].previous_carried = true;
+    payload.depots[0].positions[0].snapshots[1].carried = true;
     await openForm(payload);
 
     expect(staleOf(10).textContent.trim()).toBe("· last value carried");
-    expect(staleOf(11)).toBeNull();
+    expect(staleOf(10).hidden).toBe(false);
+    expect(staleOf(11).hidden).toBe(true);
   });
 
   it("keeps the carried-previous marker once a real value is typed", async () => {
     const payload = prefill();
-    payload.depots[0].positions[0].previous_carried = true;
+    payload.depots[0].positions[0].snapshots[1].carried = true;
     await openForm(payload);
 
     type(fieldOf(10, "value"), "1.100");
 
     // The row is no longer carrying anything forward, but its delta still
     // measures against a copied reading, so the caveat stays.
-    expect(staleOf(10)).not.toBeNull();
+    expect(staleOf(10).hidden).toBe(false);
     expect(deltaOf(10).textContent).toBe("+100.00");
     expect(deltaOf(10).classList.contains("is-carried")).toBe(false);
   });
@@ -242,6 +245,50 @@ describe("snapshot form", () => {
     // 1150 − 1000 − 100: the deposit is money moved in, not a gain.
     expect(deltaOf(10).textContent).toBe("+50.00");
     expect(deltaOf(10).classList.contains("is-gain")).toBe(true);
+  });
+
+  it("compares a backdated week against the reading before it", async () => {
+    // The server carries a blank row from the newest week before the chosen
+    // date, not from the newest week overall, so the form must do the same.
+    await openForm();
+
+    type(dateInput(), "2019-12-27");
+
+    expect(fieldOf(10, "value").placeholder).toBe("900.00");
+    expect(deltaOf(10).textContent).toBe("carried");
+    // No reading of position 11 precedes the date, so it has nothing to carry.
+    expect(fieldOf(11, "value").placeholder).toBe("");
+    expect(deltaOf(11).textContent).toBe("—");
+    expect(totalText()).toBe(`900.00${EUR}`);
+
+    type(fieldOf(10, "value"), "950");
+    expect(deltaOf(10).textContent).toBe("+50.00");
+  });
+
+  it("keeps a recorded week's value when its row stays blank", async () => {
+    await openForm();
+
+    type(dateInput(), "2019-12-30");
+
+    expect(fieldOf(10, "value").placeholder).toBe("1,000.00");
+    expect(deltaOf(10).textContent).toBe("unchanged");
+
+    // A corrected value still measures against the week before it.
+    type(fieldOf(10, "value"), "1.100");
+    expect(deltaOf(10).textContent).toBe("+200.00");
+  });
+
+  it("refuses a blank row on a date before its first reading", async () => {
+    await openForm();
+    type(dateInput(), "2019-12-20");
+
+    saveButton().click();
+    await flushUi();
+
+    expect(showErrorToast).toHaveBeenCalledWith(
+      "MSCI World SRI needs a value for its first snapshot",
+    );
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("marks an unparseable field and blanks its delta", async () => {
@@ -345,10 +392,7 @@ describe("snapshot form", () => {
                 name: "Take-Two",
                 kind: "stock",
                 currency: "USD",
-                previous_value: null,
-                previous_fx_rate: null,
-                previous_date: null,
-                previous_carried: false,
+                snapshots: [],
               },
             ],
           },

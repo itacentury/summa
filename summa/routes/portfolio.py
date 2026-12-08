@@ -510,24 +510,29 @@ def get_portfolio() -> ApiResponse:
     )
 
 
-def _prefill_position(position: portfolio.Position) -> dict[str, Any]:
-    """Render one position for the weekly entry form, with its previous reading.
+def _prefill_reading(snapshot: portfolio.Snapshot) -> dict[str, Any]:
+    """Render one recorded week the entry form may compare against or keep."""
+    return {
+        "date": snapshot.date,
+        "value": _amount(snapshot.value),
+        "deposit": _amount(snapshot.deposit),
+        "fx_rate": snapshot.fx_rate,
+        "carried": snapshot.carried,
+    }
 
-    `previous_carried` lets the form warn that the previous value was copied
-    forward; False (not None) without history, as there is nothing to warn about.
+
+def _prefill_position(position: portfolio.Position) -> dict[str, Any]:
+    """Render one position for the weekly entry form, with its full history.
+
+    The whole history rather than the newest reading: a backdated week carries
+    from the reading before *it*, so the form picks its baseline per date.
     """
-    previous: portfolio.Snapshot | None = (
-        position.snapshots[-1] if position.snapshots else None
-    )
     return {
         "id": position.id,
         "name": position.name,
         "kind": position.kind,
         "currency": position.currency,
-        "previous_value": None if previous is None else _amount(previous.value),
-        "previous_fx_rate": None if previous is None else previous.fx_rate,
-        "previous_date": None if previous is None else previous.date,
-        "previous_carried": False if previous is None else previous.carried,
+        "snapshots": [_prefill_reading(snapshot) for snapshot in position.snapshots],
     }
 
 

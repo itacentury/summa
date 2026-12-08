@@ -722,18 +722,31 @@ def test_snapshot_prefill_carries_the_previous_reading(
     seed_position: SeedPosition,
     seed_snapshot: SeedSnapshot,
 ) -> None:
-    """Each active position arrives with its last value, rate and date."""
+    """Each active position arrives with every recorded reading."""
     depot_id = seed_depot()
     position_id = seed_position(depot_id, currency="USD")
+    seed_snapshot(position_id, _weeks_ago(2), 1000.0, deposit=1000.0, fx_rate=1.1)
     seed_snapshot(position_id, _weeks_ago(1), 1080.0, fx_rate=1.08)
 
     payload = client.get("/api/portfolio/snapshot/new").get_json()
     position = payload["depots"][0]["positions"][0]
 
-    assert position["previous_value"] == 1080.0
-    assert position["previous_fx_rate"] == 1.08
-    assert position["previous_date"] == _weeks_ago(1)
-    assert position["previous_carried"] is False
+    assert position["snapshots"] == [
+        {
+            "date": _weeks_ago(2),
+            "value": 1000.0,
+            "deposit": 1000.0,
+            "fx_rate": 1.1,
+            "carried": False,
+        },
+        {
+            "date": _weeks_ago(1),
+            "value": 1080.0,
+            "deposit": 0.0,
+            "fx_rate": 1.08,
+            "carried": False,
+        },
+    ]
     assert payload["last_snapshot_date"] == _weeks_ago(1)
     assert payload["suggested_date"] == _weeks_ago(0)
 
@@ -751,8 +764,7 @@ def test_snapshot_prefill_without_history(
     assert payload["today"] == date.today().isoformat()
     assert payload["suggested_date"] == date.today().isoformat()
     position = payload["depots"][0]["positions"][0]
-    assert position["previous_value"] is None
-    assert position["previous_carried"] is False
+    assert position["snapshots"] == []
 
 
 def test_snapshot_prefill_flags_a_carried_previous_reading(
@@ -769,8 +781,7 @@ def test_snapshot_prefill_flags_a_carried_previous_reading(
     payload = client.get("/api/portfolio/snapshot/new").get_json()
     position = payload["depots"][0]["positions"][0]
 
-    assert position["previous_date"] == _weeks_ago(1)
-    assert position["previous_carried"] is True
+    assert [reading["carried"] for reading in position["snapshots"]] == [False, True]
 
 
 def test_snapshot_prefill_omits_closed_positions(

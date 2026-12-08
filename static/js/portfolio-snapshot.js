@@ -62,19 +62,32 @@ function currencySymbol(currency) {
 }
 
 /**
- * Build one position row. The previous value is the placeholder, so an untouched
- * row shows what carrying forward records; a carried previous value is flagged.
+ * The week already recorded on `isoDate` and the newest one before it: what the
+ * server keeps or carries forward for a blank row on that date. `snapshots` is
+ * ascending.
+ */
+function readingsFor(position, isoDate) {
+  let previous = null;
+  let stored = null;
+  for (const reading of position.snapshots) {
+    if (reading.date < isoDate) previous = reading;
+    else if (reading.date === isoDate) stored = reading;
+  }
+  return { stored, previous };
+}
+
+/** What a blank value field records: the week's stored reading, else the carried one. */
+function keptReading({ stored, previous }) {
+  return stored ?? previous;
+}
+
+/**
+ * Build one position row. Placeholder and stale marker depend on the chosen
+ * date, so `updateRow` fills them in.
  */
 function rowHtml(position) {
   const symbol = escapeHtml(currencySymbol(position.currency));
   const name = escapeHtml(position.name);
-  const placeholder =
-    position.previous_value === null
-      ? ""
-      : formatAmount(position.previous_value);
-  const stale = position.previous_carried
-    ? `<span class="snapshot-row-stale" title="The previous reading was carried forward, not entered — this row compares against a copied value."> · last value carried</span>`
-    : "";
 
   // Known limitation: inputmode="decimal" gives iOS a pad without a minus key,
   // so a withdrawal (negative deposit) has to be pasted or entered on desktop.
@@ -82,11 +95,11 @@ function rowHtml(position) {
     <div class="snapshot-row" data-position-id="${position.id}">
       <span class="snapshot-cell-name">${name}<span class="snapshot-row-currency"> · ${escapeHtml(
         position.currency,
-      )}</span>${stale}</span>
+      )}</span><span class="snapshot-row-stale" hidden title="The previous reading was carried forward, not entered — this row compares against a copied value."> · last value carried</span></span>
       <label class="snapshot-input snapshot-cell-value">
         <span class="snapshot-input-prefix" aria-hidden="true">${symbol}</span>
         <input type="text" inputmode="decimal" data-field="value"
-               aria-label="${name} value" placeholder="${placeholder}" />
+               aria-label="${name} value" />
       </label>
       <label class="snapshot-input snapshot-cell-deposit">
         <span class="snapshot-input-prefix" aria-hidden="true">${symbol}</span>
@@ -113,16 +126,28 @@ function rowElements(row) {
     valueInput: row.querySelector('[data-field="value"]'),
     depositInput: row.querySelector('[data-field="deposit"]'),
     delta: row.querySelector(".snapshot-cell-delta"),
+    stale: row.querySelector(".snapshot-row-stale"),
   };
 }
 
+/** The readings for the date currently chosen in the form. */
+function readingsForChosenDate(position) {
+  return readingsFor(position, snapshotElements().date.value);
+}
+
 /**
- * Recompute one row's delta, `value − previous − deposit`, like the backend's
+ * Recompute one row against the chosen date. The placeholder is what a blank
+ * field records; the delta, `value − previous − deposit`, matches the backend's
  * `week_delta`, so a deposit never reads as a gain.
  */
 function updateRow(row) {
-  const { position, valueInput, depositInput, delta } = rowElements(row);
+  const { position, valueInput, depositInput, delta, stale } = rowElements(row);
   if (!position) return;
+
+  const { stored, previous } = readingsForChosenDate(position);
+  const kept = keptReading({ stored, previous });
+  valueInput.placeholder = kept ? formatAmount(kept.value) : "";
+  stale.hidden = !previous?.carried;
 
   const value = parseAmountInput(valueInput.value);
   const deposit = parseAmountInput(depositInput.value);
@@ -137,11 +162,14 @@ function updateRow(row) {
     return;
   }
   if (value === null) {
-    delta.textContent = position.previous_value === null ? "—" : "carried";
+    if (stored) delta.textContent = "unchanged";
+    else delta.textContent = previous ? "carried" : "—";
     return;
   }
 
-  const moved = value - (position.previous_value ?? 0) - (deposit ?? 0);
+  // A blank deposit on a recorded week keeps the stored one, as on the server.
+  const moved =
+    value - (previous?.value ?? 0) - (deposit ?? stored?.deposit ?? 0);
   delta.textContent = signedNative(moved);
   const tone = toneClass(moved);
   if (tone) delta.classList.add(tone);
@@ -149,7 +177,8 @@ function updateRow(row) {
 
 /**
  * Recompute the footer total the portfolio will be worth once saved. A blank row
- * counts its carried value, converted with its last FX rate, as the server does.
+ * counts the value it keeps or carries, at that reading's FX rate, as the server
+ * does.
  */
 function updateTotal() {
   const { rows, total } = snapshotElements();
@@ -158,10 +187,11 @@ function updateTotal() {
   for (const row of rows.querySelectorAll(".snapshot-row")) {
     const { position, valueInput } = rowElements(row);
     if (!position) continue;
+    const kept = keptReading(readingsForChosenDate(position));
     const value = parseAmountInput(valueInput.value);
     const effective =
-      value === null || Number.isNaN(value) ? position.previous_value : value;
-    sum += (effective ?? 0) / (position.previous_fx_rate ?? 1);
+      value === null || Number.isNaN(value) ? kept?.value : value;
+    sum += (effective ?? 0) / (kept?.fx_rate ?? 1);
   }
 
   total.textContent = formatEuro(sum);
@@ -220,10 +250,16 @@ function applyPrefill(payload) {
   date.max = today;
   date.value = minIso(payload.suggested_date, today);
 
+  syncRows();
+  return positions.size;
+}
+
+/** Re-derive every row, the total and the hint, e.g. after the date changed. */
+function syncRows() {
+  const { rows } = snapshotElements();
   rows.querySelectorAll(".snapshot-row").forEach(updateRow);
   updateTotal();
   syncDateHint();
-  return positions.size;
 }
 
 /** Load the prefill; with no positions, hand over to the position dialog. */
@@ -282,7 +318,8 @@ function collectRows() {
       return { error: "Enter a valid value", field: valueInput };
     if (Number.isNaN(deposit))
       return { error: "Enter a valid deposit", field: depositInput };
-    if (value === null && position.previous_value === null)
+    const { stored, previous } = readingsForChosenDate(position);
+    if (value === null && !stored && !previous)
       return {
         error: `${position.name} needs a value for its first snapshot`,
         field: valueInput,
@@ -371,6 +408,6 @@ export function setupSnapshotListeners() {
     updateTotal();
   });
 
-  date.addEventListener("input", syncDateHint);
-  date.addEventListener("change", syncDateHint);
+  date.addEventListener("input", syncRows);
+  date.addEventListener("change", syncRows);
 }
