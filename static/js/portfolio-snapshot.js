@@ -43,6 +43,12 @@ let refusal = null;
 // Names the form currently open; a save started on another must not act on it.
 let formToken = 0;
 
+// The form whose save is under way; a refresh then waits for that save.
+let savingToken = null;
+
+// Whether that form's prefill predates another form's save that landed meanwhile.
+let staleAfterSave = false;
+
 const CURRENCY_SYMBOLS = new Map([
   ["EUR", "€"],
   ["USD", "$"],
@@ -467,6 +473,7 @@ function retireForm() {
   requestedDate = null;
   readingsDate = null;
   refusal = null;
+  staleAfterSave = false;
   releaseSave();
 }
 
@@ -537,6 +544,7 @@ async function saveSnapshot() {
   }
 
   const token = formToken;
+  savingToken = token;
   // Busy before the first await, so a second click cannot post again.
   save.innerHTML = '<div class="spinner"></div>';
   save.disabled = true;
@@ -545,11 +553,25 @@ async function saveSnapshot() {
   } finally {
     // A form opened since owns the button now; retireForm released it.
     if (token === formToken) {
+      savingToken = null;
       releaseSave();
+      if (staleAfterSave) refreshOpenForm();
       // Readings that landed meanwhile may have changed the label.
-      if (positions.size > 0) syncDateHint();
+      else if (positions.size > 0) syncDateHint();
     }
   }
+}
+
+/**
+ * Reload the open form after another form's save landed. Reloading retires the
+ * form, so while its own save is under way the reload waits for that save.
+ */
+function refreshOpenForm() {
+  if (savingToken === formToken) {
+    staleAfterSave = true;
+    return;
+  }
+  loadPrefill({ keepEntries: positions.size > 0 });
 }
 
 /** Post the chosen date's rows once they are readable; quiet if `token` is retired. */
@@ -585,7 +607,7 @@ async function postSnapshot(isoDate, rows, token) {
     // prefill may predate this save, so it is reloaded instead.
     if (token === formToken) closeSnapshotModal();
     else if (snapshotElements().overlay.classList.contains("active"))
-      loadPrefill({ keepEntries: positions.size > 0 });
+      refreshOpenForm();
     await loadPortfolio();
     showNoticeToast("Snapshot saved");
   } catch (error) {

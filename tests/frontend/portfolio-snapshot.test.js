@@ -900,6 +900,92 @@ describe("snapshot form", () => {
     expect(showNoticeToast).toHaveBeenCalledWith("Snapshot saved");
   });
 
+  /** Save the open form with its POST held back; resolves to the POST's answer hook. */
+  async function saveHeld() {
+    let answerPost;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerPost = resolve;
+      }),
+    );
+    saveButton().click();
+    await flushUi();
+    return answerPost;
+  }
+
+  it("keeps a reopened form's waiting save when the closed one's save lands", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+
+    let answerReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReadings = resolve;
+      }),
+    );
+    type(dateInput(), "2019-12-30");
+    saveButton().click();
+    await flushUi();
+
+    answerOldPost(jsonResponse({ success: true }));
+    await flushUi();
+    global.fetch.mockResolvedValueOnce(jsonResponse({ success: true }));
+    answerReadings(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(lastRequest()[0]).toBe("/api/portfolio/snapshot");
+    expect(lastBody().date).toBe("2019-12-30");
+    expect(snapshotOverlay().classList.contains("active")).toBe(false);
+  });
+
+  it("lets a reopened form's posting save finish when the closed one's save lands", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const answerNewPost = await saveHeld();
+
+    answerOldPost(jsonResponse({ success: true }));
+    await flushUi();
+    // No reload may retire the form while its own POST is out.
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(saveButton().disabled).toBe(true);
+
+    answerNewPost(jsonResponse({ success: true }));
+    await flushUi();
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(snapshotOverlay().classList.contains("active")).toBe(false);
+  });
+
+  it("reloads a reopened form once its refused save has settled", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm(prefill({ replaces: false }));
+    type(fieldOf(10, "value"), "1.200");
+    const answerNewPost = await saveHeld();
+
+    answerOldPost(jsonResponse({ success: true }));
+    await flushUi();
+    global.fetch.mockResolvedValueOnce(
+      jsonResponse(prefill({ replaces: true })),
+    );
+    answerNewPost(
+      jsonResponse({ error: "Refused" }, { ok: false, status: 400 }),
+    );
+    await flushUi();
+
+    expect(lastRequest()[0]).toBe(
+      "/api/portfolio/snapshot/new?date=2020-01-06",
+    );
+    expect(snapshotOverlay().classList.contains("active")).toBe(true);
+    expect(fieldOf(10, "value").value).toBe("1.200");
+    expect(saveButton().disabled).toBe(false);
+    expect(saveButton().textContent).toBe("Replace snapshot");
+  });
+
   it("labels Save for the readings that arrived while it was busy", async () => {
     await openForm();
     let answerReadings;
