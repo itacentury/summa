@@ -777,6 +777,41 @@ describe("snapshot form", () => {
     expect(showNoticeToast).not.toHaveBeenCalled();
   });
 
+  it("releases Save for a reopened form while the closed one's save waits", async () => {
+    await openForm();
+    let answerReadings;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerReadings = resolve;
+      }),
+    );
+    type(dateInput(), "2019-12-30");
+
+    saveButton().click();
+    closeSnapshotModal();
+    await openForm();
+
+    expect(saveButton().disabled).toBe(false);
+    expect(saveButton().textContent).toBe("Save snapshot");
+
+    // The reopened form's own save is busy when the abandoned one settles.
+    let answerPost;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerPost = resolve;
+      }),
+    );
+    saveButton().click();
+    await flushUi();
+    answerReadings(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(saveButton().disabled).toBe(true);
+    answerPost(jsonResponse({ success: true }));
+    await flushUi();
+    expect(showNoticeToast).toHaveBeenCalledTimes(1);
+  });
+
   it("labels Save for the readings that arrived while it was busy", async () => {
     await openForm();
     let answerReadings;

@@ -7,12 +7,7 @@
 import { apiFetch, errorMessage, sendJson } from "./http.js";
 import { showErrorToast, showNoticeToast } from "./toast.js";
 import { hideOverlay, showOverlay } from "./modals.js";
-import {
-  escapeHtml,
-  parseAmountInput,
-  todayIso,
-  withBusyButton,
-} from "./dom.js";
+import { escapeHtml, parseAmountInput, todayIso } from "./dom.js";
 import {
   formatAmount,
   formatDateDots,
@@ -429,11 +424,7 @@ async function loadPrefill({ keepEntries = false } = {}) {
   const entries = keepEntries ? captureEntries() : null;
   rows.innerHTML =
     '<div class="snapshot-loading"><div class="spinner"></div></div>';
-  // Any readings still on their way belong to the form being replaced.
-  formToken += 1;
-  requestedDate = null;
-  readingsDate = null;
-  refusal = null;
+  retireForm();
 
   try {
     const response = await apiFetch(prefillUrl(entries?.date));
@@ -448,6 +439,25 @@ async function loadPrefill({ keepEntries = false } = {}) {
     closeSnapshotModal();
     showErrorToast("Failed to load positions");
   }
+}
+
+/**
+ * Make way for another form: readings and saves still on their way belong to
+ * the one being replaced, so Save is released for its successor.
+ */
+function retireForm() {
+  formToken += 1;
+  requestedDate = null;
+  readingsDate = null;
+  refusal = null;
+  releaseSave();
+}
+
+/** End Save's busy state; `syncDateHint` relabels it once readings are in. */
+function releaseSave() {
+  const { save } = snapshotElements();
+  save.disabled = false;
+  save.textContent = "Save snapshot";
 }
 
 /** Open the dialog first, so focus and the spinner land inside it, then fill it. */
@@ -465,10 +475,7 @@ export function closeSnapshotModal() {
   hideOverlay(elements.overlay);
   elements.rows.innerHTML = "";
   positions.clear();
-  formToken += 1;
-  requestedDate = null;
-  readingsDate = null;
-  refusal = null;
+  retireForm();
 }
 
 /**
@@ -514,23 +521,36 @@ async function saveSnapshot() {
 
   const token = formToken;
   // Busy before the first await, so a second click cannot post again.
-  await withBusyButton(save, async () => {
-    // Validate against the chosen date's readings, not the previous date's.
-    if (!(await awaitChosenReadings(token))) return;
-    const collected = collectRows();
-    if (collected.error) {
-      showErrorToast(collected.error);
-      collected.field.focus();
-      return;
+  save.innerHTML = '<div class="spinner"></div>';
+  save.disabled = true;
+  try {
+    await postChosen(token);
+  } finally {
+    // A form opened since owns the button now; retireForm released it.
+    if (token === formToken) {
+      releaseSave();
+      // Readings that landed meanwhile may have changed the label.
+      if (positions.size > 0) syncDateHint();
     }
-    if (collected.rows.length === 0) {
-      showErrorToast("No positions to record");
-      return;
-    }
-    await postSnapshot(date.value, collected.rows, token);
-  });
-  // Readings that landed meanwhile may have changed the label behind the spinner.
-  if (positions.size > 0) syncDateHint();
+  }
+}
+
+/** Post the chosen date's rows once they are readable; quiet if `token` is retired. */
+async function postChosen(token) {
+  const { date } = snapshotElements();
+  // Validate against the chosen date's readings, not the previous date's.
+  if (!(await awaitChosenReadings(token))) return;
+  const collected = collectRows();
+  if (collected.error) {
+    showErrorToast(collected.error);
+    collected.field.focus();
+    return;
+  }
+  if (collected.rows.length === 0) {
+    showErrorToast("No positions to record");
+    return;
+  }
+  await postSnapshot(date.value, collected.rows, token);
 }
 
 async function postSnapshot(isoDate, rows, token) {
