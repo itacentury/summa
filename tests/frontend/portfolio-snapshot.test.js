@@ -746,6 +746,23 @@ describe("snapshot form", () => {
     expect(hint().textContent).toBe("Pick a date.");
   });
 
+  it("asks for a date as soon as it is cleared", async () => {
+    await openForm();
+    await chooseDate("2019-12-30");
+    expect(saveButton().textContent).toBe("Replace snapshot");
+
+    type(dateInput(), "");
+    expect(hint().textContent).toBe("Pick a date.");
+    expect(hint().classList.contains("is-warning")).toBe(false);
+    expect(saveButton().textContent).toBe("Save snapshot");
+
+    // Picked again, the rows' own readings speak once more.
+    type(dateInput(), "2019-12-30");
+    expect(hint().classList.contains("is-warning")).toBe(true);
+    expect(saveButton().textContent).toBe("Replace snapshot");
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("posts once for a double click while readings are loading", async () => {
     await openForm();
     let answerReadings;

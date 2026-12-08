@@ -411,7 +411,12 @@ async function awaitChosenReadings(token) {
 /** Fetch the readings for a newly chosen date; the rows follow once they arrive. */
 function onDateChanged() {
   const { date } = snapshotElements();
-  if (!date.value || date.value === requestedDate) return;
+  // Nothing to ask for, but the hint and label may still speak for the date
+  // just left: cleared, or picked again after clearing.
+  if (!date.value || date.value === requestedDate) {
+    syncRows();
+    return;
+  }
   if (date.value === readingsDate) {
     // The rows already hold its readings; any answer still on its way is
     // stale, so Save must not wait for it.
