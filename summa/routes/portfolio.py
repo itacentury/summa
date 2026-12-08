@@ -552,12 +552,17 @@ def get_snapshot_prefill() -> Response:
     # All dates, not just the newest: the form warns on any backdated overwrite.
     dates: list[str] = portfolio.snapshot_dates(active, None)
     last_snapshot_date: str | None = dates[-1] if dates else None
+    # Read once, so the suggestion can never lie after the `today` sent with it.
+    today: date = date.today()
 
     return jsonify(
         {
             # The client caps its date picker here: the POST checks against the
             # server's date, which may lag the browser's by a day across midnight.
-            "today": date.today().isoformat(),
+            "today": today.isoformat(),
+            "suggested_date": portfolio.suggested_snapshot_date(
+                last_snapshot_date, today
+            ),
             "last_snapshot_date": last_snapshot_date,
             "snapshot_dates": dates,
             "depots": [

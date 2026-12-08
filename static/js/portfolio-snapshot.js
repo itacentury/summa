@@ -218,7 +218,7 @@ function applyPrefill(payload) {
   // The POST checks against the server's date, which may lag the browser's.
   const today = minIso(payload.today, todayIso());
   date.max = today;
-  date.value = today;
+  date.value = minIso(payload.suggested_date, today);
 
   rows.querySelectorAll(".snapshot-row").forEach(updateRow);
   updateTotal();

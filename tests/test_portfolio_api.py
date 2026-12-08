@@ -735,6 +735,7 @@ def test_snapshot_prefill_carries_the_previous_reading(
     assert position["previous_date"] == _weeks_ago(1)
     assert position["previous_carried"] is False
     assert payload["last_snapshot_date"] == _weeks_ago(1)
+    assert payload["suggested_date"] == _weeks_ago(0)
 
 
 def test_snapshot_prefill_without_history(
@@ -748,6 +749,7 @@ def test_snapshot_prefill_without_history(
     assert payload["last_snapshot_date"] is None
     assert payload["snapshot_dates"] == []
     assert payload["today"] == date.today().isoformat()
+    assert payload["suggested_date"] == date.today().isoformat()
     position = payload["depots"][0]["positions"][0]
     assert position["previous_value"] is None
     assert position["previous_carried"] is False

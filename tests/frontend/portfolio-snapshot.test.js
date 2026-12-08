@@ -85,6 +85,7 @@ const markup = `
 function prefill(overrides = {}) {
   return {
     today: todayIso(),
+    suggested_date: "2020-01-06",
     last_snapshot_date: "2019-12-30",
     snapshot_dates: ["2019-12-23", "2019-12-30"],
     depots: [
@@ -177,12 +178,18 @@ describe("snapshot form", () => {
     expect(document.querySelectorAll(".snapshot-row")).toHaveLength(2);
   });
 
-  it("prefills today, even after skipped weeks", async () => {
+  it("prefills the suggested date", async () => {
     await openForm();
 
-    expect(dateInput().value).toBe(todayIso());
+    expect(dateInput().value).toBe("2020-01-06");
     expect(dateInput().max).toBe(todayIso());
     expect(hint().textContent).toContain("Last snapshot 30.12.2019");
+  });
+
+  it("clamps a suggested date that lies after the cap", async () => {
+    await openForm(prefill({ suggested_date: "2099-01-05" }));
+
+    expect(dateInput().value).toBe(todayIso());
   });
 
   it("caps the date at the server's today when the browser is a day ahead", async () => {
@@ -266,7 +273,7 @@ describe("snapshot form", () => {
 
     expect(lastRequest()[0]).toBe("/api/portfolio/snapshot");
     expect(lastBody()).toEqual({
-      date: todayIso(),
+      date: "2020-01-06",
       rows: [
         { position_id: 10, value: 1150, deposit: null },
         { position_id: 11, value: null, deposit: null },

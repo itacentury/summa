@@ -9,7 +9,7 @@ function needs a special case for it.
 import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Final, Literal
 
 RangeToken = Literal["3m", "1y", "ytd", "max"]
@@ -22,6 +22,7 @@ BIGGEST_CHANGES_COUNT: Final[int] = 3
 DEFAULT_CURRENCY: Final[str] = "EUR"
 CURRENCY_CODE_LENGTH: Final[int] = 3
 DEFAULT_FX_RATE: Final[float] = 1.0
+SNAPSHOT_INTERVAL_DAYS: Final[int] = 7
 # The precision writers and the JSON boundary round to; this module never rounds.
 AMOUNT_DIGITS: Final[int] = 2
 CLOSE_DIGITS: Final[int] = 4
@@ -389,6 +390,22 @@ def range_start(range_token: str, today: date) -> date | None:
     if range_token == "ytd":
         return date(today.year, 1, 1)
     return None
+
+
+def suggested_snapshot_date(last_snapshot_date: str | None, today: date) -> str:
+    """Return the newest date on the weekly grid that is not after `today`.
+
+    Stepping whole weeks from the last snapshot keeps the series on its weekday,
+    so every delta spans seven days, while skipped weeks still land near today.
+    Without history (or with one dated after `today`) there is no grid yet.
+    """
+    if last_snapshot_date is None:
+        return today.isoformat()
+    last: date = date.fromisoformat(last_snapshot_date)
+    if last > today:
+        return today.isoformat()
+    weeks: int = (today - last).days // SNAPSHOT_INTERVAL_DAYS
+    return (last + timedelta(days=weeks * SNAPSHOT_INTERVAL_DAYS)).isoformat()
 
 
 @dataclass(frozen=True)

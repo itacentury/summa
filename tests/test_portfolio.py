@@ -28,6 +28,7 @@ from summa.portfolio import (
     range_start,
     rebase_to_grid,
     snapshot_dates,
+    suggested_snapshot_date,
     value_eur,
     week_delta,
     with_sale_recorded,
@@ -480,6 +481,23 @@ def test_range_start(token: str, expected: date | None) -> None:
 def test_range_start_clamps_to_a_shorter_month() -> None:
     """Going back from a 31st into a shorter month lands on its last day."""
     assert range_start("3m", date(2026, 5, 31)) == date(2026, 2, 28)
+
+
+@pytest.mark.parametrize(
+    ("last_snapshot_date", "expected"),
+    [
+        (None, "2026-12-08"),
+        ("2026-12-08", "2026-12-08"),
+        ("2026-12-02", "2026-12-02"),
+        ("2026-12-01", "2026-12-08"),
+        ("2026-11-23", "2026-12-07"),
+        ("2026-12-09", "2026-12-08"),
+    ],
+    ids=["no-history", "same-day", "six-days", "one-week", "skipped-weeks", "future"],
+)
+def test_suggested_snapshot_date(last_snapshot_date: str | None, expected: str) -> None:
+    """Whole weeks from the last snapshot, never past today."""
+    assert suggested_snapshot_date(last_snapshot_date, date(2026, 12, 8)) == expected
 
 
 TODAY: date = date(2026, 9, 14)
