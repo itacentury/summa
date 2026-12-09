@@ -557,10 +557,12 @@ function restoreForm(reload) {
   if (!date.value) date.value = reload.entries.date;
   // Readings applied or asked for during the reload belong to this form and
   // match `positions`, so they stay. Otherwise only readings already in return:
-  // a request the reload dropped will never answer, so Save asks again.
+  // a request the reload dropped will never answer.
   if (readingsDate === null) readingsDate = reload.readingsDate;
   if (requestedDate === null) requestedDate = readingsDate;
-  syncRows();
+  // The date may have moved back under a request for one picked and cleared
+  // meanwhile: drop that request, or ask for the date if its readings are gone.
+  onDateChanged();
   refocusField(reload.focus);
 }
 

@@ -1199,6 +1199,31 @@ describe("snapshot form", () => {
     return settle;
   }
 
+  it("drops the request for a date picked and cleared while a failed reload ran", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    await chooseDate("2019-12-23");
+    const answerReload = await reloadHeld(answerOldPost);
+
+    const picked = chooseDateHeld("2019-12-30");
+    await flushUi();
+    type(dateInput(), "");
+    answerReload(Promise.reject(new Error("offline")));
+    await flushUi();
+    picked.resolve(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(dateInput().value).toBe("2019-12-23");
+    expect(deltaOf(10).textContent).toBe("unchanged");
+    expect(hint().textContent).not.toContain("Couldn't load");
+    expect(saveButton().textContent).toBe("Replace snapshot");
+    expect(showErrorToast).not.toHaveBeenCalledWith(
+      "Failed to load the chosen week",
+    );
+  });
+
   it("sends no second request for a date picked while the form reloads", async () => {
     await openForm();
     const answerOldPost = await saveHeld();
