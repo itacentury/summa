@@ -1149,6 +1149,24 @@ describe("snapshot form", () => {
     expect(saveButton().textContent).toBe("Replace snapshot");
   });
 
+  it("keeps the form's date when it is cleared while the form reloads", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    await chooseDate("2019-12-30");
+    type(fieldOf(10, "value"), "1.200");
+    const answerReload = await reloadHeld(answerOldPost);
+
+    type(dateInput(), "");
+    answerReload(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(dateInput().value).toBe("2019-12-30");
+    expect(fieldOf(10, "value").value).toBe("1.200");
+    expect(deltaOf(10).textContent).toBe("+300.00");
+  });
+
   /** Pick a date while its readings request stays out; returns its settlers. */
   function chooseDateHeld(isoDate) {
     const settle = {};

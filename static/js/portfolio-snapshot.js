@@ -336,7 +336,8 @@ function applyPrefill(payload, entries = null) {
   const today = minIso(payload.today, todayIso());
   date.max = today;
   // The live field, not the set-aside date: a pick made during the reload wins.
-  const wanted = entries ? date.value : null;
+  // A field cleared meanwhile keeps the set-aside date, not the suggestion.
+  const wanted = entries ? date.value || entries.date : null;
   const keepsDate = Boolean(wanted) && wanted <= today;
   date.value = keepsDate ? wanted : minIso(payload.suggested_date, today);
   if (entries) restoreFields(entries.fields);
