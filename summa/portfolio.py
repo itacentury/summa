@@ -9,7 +9,7 @@ function needs a special case for it.
 import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Final, Literal
 
 RangeToken = Literal["3m", "1y", "ytd", "max"]
@@ -22,6 +22,7 @@ BIGGEST_CHANGES_COUNT: Final[int] = 3
 DEFAULT_CURRENCY: Final[str] = "EUR"
 CURRENCY_CODE_LENGTH: Final[int] = 3
 DEFAULT_FX_RATE: Final[float] = 1.0
+SNAPSHOT_INTERVAL_DAYS: Final[int] = 7
 # The precision writers and the JSON boundary round to; this module never rounds.
 AMOUNT_DIGITS: Final[int] = 2
 CLOSE_DIGITS: Final[int] = 4
@@ -389,6 +390,55 @@ def range_start(range_token: str, today: date) -> date | None:
     if range_token == "ytd":
         return date(today.year, 1, 1)
     return None
+
+
+def suggested_snapshot_date(last_snapshot_date: str | None, today: date) -> str:
+    """Return the date the next weekly snapshot should be recorded on.
+
+    Stepping whole weeks from the last snapshot keeps the series on its weekday,
+    so every delta spans seven days, while skipped weeks still land near today.
+    At least one week is stepped and the result capped at `today`: within a week
+    of the last snapshot the suggestion is today, a new week, never the last
+    snapshot itself, which the form would offer to overwrite.
+    Without history (or with one dated after `today`) there is no grid yet.
+    """
+    if last_snapshot_date is None:
+        return today.isoformat()
+    last: date = date.fromisoformat(last_snapshot_date)
+    if last > today:
+        return today.isoformat()
+    weeks: int = max(1, (today - last).days // SNAPSHOT_INTERVAL_DAYS)
+    suggested: date = last + timedelta(days=weeks * SNAPSHOT_INTERVAL_DAYS)
+    return min(suggested, today).isoformat()
+
+
+@dataclass(frozen=True)
+class Readings:
+    """What a snapshot on one date replaces and what it carries forward from.
+
+    :param stored: the reading already recorded on that date, if any.
+    :param previous: the newest reading before that date, if any.
+    """
+
+    stored: Snapshot | None
+    previous: Snapshot | None
+
+
+def readings_on(snapshots: Sequence[Snapshot], iso_date: str) -> Readings:
+    """Return the readings a snapshot on `iso_date` is measured against.
+
+    :param snapshots: ascending by date.
+    """
+    stored: Snapshot | None = None
+    previous: Snapshot | None = None
+    for snapshot in snapshots:
+        if snapshot.date < iso_date:
+            previous = snapshot
+        elif snapshot.date == iso_date:
+            stored = snapshot
+        else:
+            break
+    return Readings(stored=stored, previous=previous)
 
 
 @dataclass(frozen=True)

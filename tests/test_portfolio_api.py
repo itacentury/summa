@@ -722,36 +722,46 @@ def test_snapshot_prefill_carries_the_previous_reading(
     seed_position: SeedPosition,
     seed_snapshot: SeedSnapshot,
 ) -> None:
-    """Each active position arrives with its last value, rate and date."""
+    """Without a date, each position arrives with its readings on the suggestion."""
     depot_id = seed_depot()
     position_id = seed_position(depot_id, currency="USD")
+    seed_snapshot(position_id, _weeks_ago(2), 1000.0, deposit=1000.0, fx_rate=1.1)
     seed_snapshot(position_id, _weeks_ago(1), 1080.0, fx_rate=1.08)
 
     payload = client.get("/api/portfolio/snapshot/new").get_json()
     position = payload["depots"][0]["positions"][0]
 
-    assert position["previous_value"] == 1080.0
-    assert position["previous_fx_rate"] == 1.08
-    assert position["previous_date"] == _weeks_ago(1)
-    assert position["previous_carried"] is False
-    assert payload["last_snapshot_date"] == _weeks_ago(1)
     assert payload["suggested_date"] == _weeks_ago(0)
+    assert payload["date"] == _weeks_ago(0)
+    assert payload["replaces"] is False
+    assert payload["last_snapshot_date"] == _weeks_ago(1)
+    assert position["stored"] is None
+    assert position["previous"] == {
+        "date": _weeks_ago(1),
+        "value": 1080.0,
+        "deposit": 0.0,
+        "fx_rate": 1.08,
+        "carried": False,
+    }
+    # Only the chosen date's readings travel, never the whole history.
+    assert "snapshots" not in position
 
 
-def test_snapshot_prefill_suggests_today_without_history(
+def test_snapshot_prefill_without_history(
     client: FlaskClient, seed_depot: SeedDepot, seed_position: SeedPosition
 ) -> None:
-    """The very first snapshot has no previous week to step forward from."""
+    """The very first snapshot has no previous reading to compare against."""
     seed_position(seed_depot())
 
     payload = client.get("/api/portfolio/snapshot/new").get_json()
 
     assert payload["last_snapshot_date"] is None
-    assert payload["snapshot_dates"] == []
+    assert payload["replaces"] is False
+    assert payload["today"] == date.today().isoformat()
     assert payload["suggested_date"] == date.today().isoformat()
     position = payload["depots"][0]["positions"][0]
-    assert position["previous_value"] is None
-    assert position["previous_carried"] is False
+    assert position["stored"] is None
+    assert position["previous"] is None
 
 
 def test_snapshot_prefill_flags_a_carried_previous_reading(
@@ -768,8 +778,7 @@ def test_snapshot_prefill_flags_a_carried_previous_reading(
     payload = client.get("/api/portfolio/snapshot/new").get_json()
     position = payload["depots"][0]["positions"][0]
 
-    assert position["previous_date"] == _weeks_ago(1)
-    assert position["previous_carried"] is True
+    assert position["previous"]["carried"] is True
 
 
 def test_snapshot_prefill_omits_closed_positions(
@@ -784,32 +793,64 @@ def test_snapshot_prefill_omits_closed_positions(
     sold_id = seed_position(depot_id, name="Sold", closed_at="2026-01-31")
     seed_snapshot(sold_id, _weeks_ago(1), 500.0)
 
-    payload = client.get("/api/portfolio/snapshot/new").get_json()
+    payload = client.get(f"/api/portfolio/snapshot/new?date={_weeks_ago(1)}").get_json()
 
     assert [p["name"] for p in payload["depots"][0]["positions"]] == ["Held"]
     # The form cannot write the sold position, so its week is an addition here
     # rather than a replacement.
-    assert payload["snapshot_dates"] == []
+    assert payload["replaces"] is False
+    assert payload["last_snapshot_date"] is None
 
 
-def test_snapshot_prefill_reports_every_recorded_date(
+def test_snapshot_prefill_reads_a_backdated_week(
     client: FlaskClient,
     seed_depot: SeedDepot,
     seed_position: SeedPosition,
     seed_snapshot: SeedSnapshot,
 ) -> None:
-    """Backdating to an older recorded week is a replacement, so it is reported."""
+    """A recorded older week arrives with the reading before it, as a replacement."""
     depot_id = seed_depot()
     first_id = seed_position(depot_id, name="First")
     second_id = seed_position(depot_id, name="Second")
-    seed_snapshot(first_id, _weeks_ago(2), 100.0)
+    seed_snapshot(first_id, _weeks_ago(3), 90.0)
+    seed_snapshot(first_id, _weeks_ago(2), 100.0, deposit=10.0)
     seed_snapshot(first_id, _weeks_ago(1), 110.0)
     seed_snapshot(second_id, _weeks_ago(1), 200.0)
 
-    payload = client.get("/api/portfolio/snapshot/new").get_json()
+    payload = client.get(f"/api/portfolio/snapshot/new?date={_weeks_ago(2)}").get_json()
+    first, second = payload["depots"][0]["positions"]
 
-    assert payload["snapshot_dates"] == [_weeks_ago(2), _weeks_ago(1)]
+    assert payload["date"] == _weeks_ago(2)
+    assert payload["replaces"] is True
     assert payload["last_snapshot_date"] == _weeks_ago(1)
+    assert first["stored"]["value"] == 100.0
+    assert first["stored"]["deposit"] == 10.0
+    assert first["previous"]["date"] == _weeks_ago(3)
+    assert second["stored"] is None
+    assert second["previous"] is None
+
+
+def test_snapshot_prefill_ignores_a_future_date(
+    client: FlaskClient,
+    seed_depot: SeedDepot,
+    seed_position: SeedPosition,
+    seed_snapshot: SeedSnapshot,
+) -> None:
+    """A date the POST would refuse falls back to the suggestion."""
+    position_id = seed_position(seed_depot())
+    seed_snapshot(position_id, _weeks_ago(1), 100.0)
+    tomorrow: str = (date.today() + timedelta(days=1)).isoformat()
+
+    payload = client.get(f"/api/portfolio/snapshot/new?date={tomorrow}").get_json()
+
+    assert payload["date"] == payload["suggested_date"]
+
+
+def test_snapshot_prefill_rejects_a_malformed_date(client: FlaskClient) -> None:
+    """Readings for a date nobody asked about would compare the wrong week."""
+    response = client.get("/api/portfolio/snapshot/new?date=yesterday")
+
+    assert response.status_code == 400
 
 
 # --- POST /api/portfolio/snapshot -------------------------------------------
