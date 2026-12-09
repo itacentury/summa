@@ -338,7 +338,7 @@ function applyPrefill(payload, entries = null) {
   const today = minIso(payload.today, todayIso());
   date.max = today;
   // The live field, not the set-aside date: a pick made during the reload wins.
-  // A field cleared meanwhile keeps the set-aside date, not the suggestion.
+  // A clear made during the reload is undone, here and in `restoreForm` alike.
   const wanted = entries ? date.value || entries.date : null;
   const keepsDate = Boolean(wanted) && wanted <= today;
   date.value = keepsDate ? wanted : minIso(payload.suggested_date, today);
@@ -551,8 +551,10 @@ function refocusField(focus) {
 
 /** Put set-aside rows back, with the readings they were showing. */
 function restoreForm(reload) {
-  const { rows } = snapshotElements();
+  const { date, rows } = snapshotElements();
   rows.replaceChildren(reload.rows);
+  // As after a successful reload: a clear made meanwhile is undone.
+  if (!date.value) date.value = reload.entries.date;
   // Readings applied or asked for during the reload belong to this form and
   // match `positions`, so they stay. Otherwise only readings already in return:
   // a request the reload dropped will never answer, so Save asks again.
