@@ -747,14 +747,16 @@ export function setupSnapshotListeners() {
     .querySelector('[data-action="save-snapshot"]')
     .addEventListener("click", saveSnapshot);
 
-  // Reloads the prefill so a new position appears in the open form; once the
-  // form is closed, the view is what still has to show it.
+  // Reloads the prefill so a new position appears in the open form, and the
+  // view too: a form cancelled afterwards saves nothing that would reload it.
   overlay
     .querySelector('[data-action="add-position"]')
     .addEventListener("click", () =>
       openPositionModal({
-        onSaved: () =>
-          formOpen() ? refreshOpenForm({ keepEntries: true }) : loadPortfolio(),
+        onSaved: () => {
+          if (formOpen()) refreshOpenForm({ keepEntries: true });
+          return loadPortfolio();
+        },
       }),
     );
 

@@ -1974,7 +1974,7 @@ describe("add position", () => {
 
   it("refetches the snapshot prefill when opened from the form", async () => {
     // A position added mid-entry has to appear in the form still being filled
-    // in, so the prefill is reloaded rather than the view behind it.
+    // in, so the prefill is reloaded together with the view behind it.
     await openForm();
     await chooseDate("2019-12-27");
     type(fieldOf(10, "value"), "950");
@@ -1997,12 +1997,37 @@ describe("add position", () => {
     expect(lastRequest()[0]).toBe(
       "/api/portfolio/snapshot/new?date=2019-12-27",
     );
-    expect(loadPortfolio).not.toHaveBeenCalled();
+    expect(loadPortfolio).toHaveBeenCalledTimes(1);
     // Backfilling a skipped week is exactly when a position turns up missing,
     // so the reload keeps the chosen week and what was typed so far.
     expect(dateInput().value).toBe("2019-12-27");
     expect(fieldOf(10, "value").value).toBe("950");
     expect(deltaOf(10).textContent).toBe("+50.00");
+  });
+
+  it("shows an added position in the view once the reloaded form is cancelled", async () => {
+    await openForm();
+    global.fetch.mockResolvedValueOnce(jsonResponse(prefill()));
+    document
+      .querySelector(
+        '[data-el="portfolio-snapshot-modal"] [data-action="add-position"]',
+      )
+      .click();
+    await flushUi();
+
+    document.querySelector('[data-el="position-name"]').value = "Nvidia";
+    global.fetch
+      .mockResolvedValueOnce(jsonResponse({ success: true, id: 22 }))
+      .mockResolvedValueOnce(jsonResponse(prefill()));
+    document.querySelector('[data-el="position-save"]').click();
+    await flushUi();
+    snapshotOverlay().querySelector('[data-action="cancel"]').click();
+
+    expect(lastRequest()[0]).toBe(
+      "/api/portfolio/snapshot/new?date=2020-01-06",
+    );
+    expect(loadPortfolio).toHaveBeenCalledTimes(1);
+    expect(snapshotOverlay().classList.contains("active")).toBe(false);
   });
 
   it("lets a running save finish before an added position reloads the form", async () => {
