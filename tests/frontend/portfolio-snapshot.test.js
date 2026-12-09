@@ -1290,6 +1290,53 @@ describe("snapshot form", () => {
     );
   });
 
+  it("reports a pick's failed request once when the reload fails too", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const answerReload = await reloadHeld(answerOldPost);
+
+    const picked = chooseDateHeld("2019-12-30");
+    await flushUi();
+    picked.reject(new Error("offline"));
+    await flushUi();
+    const requests = global.fetch.mock.calls.length;
+    answerReload(Promise.reject(new Error("offline")));
+    await flushUi();
+
+    expect(global.fetch).toHaveBeenCalledTimes(requests);
+    expect(showErrorToast).toHaveBeenCalledTimes(2);
+    expect(showErrorToast).toHaveBeenCalledWith(
+      "Failed to load the chosen week",
+    );
+    expect(hint().textContent).toBe(
+      "Couldn't load the week of 30.12.2019 — saving tries again.",
+    );
+  });
+
+  it("reports a refused pick once when the reload fails too", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const answerReload = await reloadHeld(answerOldPost);
+
+    const picked = chooseDateHeld("2099-01-05");
+    await flushUi();
+    picked.resolve(jsonResponse(prefillOn("2020-01-06")));
+    await flushUi();
+    const requests = global.fetch.mock.calls.length;
+    answerReload(Promise.reject(new Error("offline")));
+    await flushUi();
+
+    const refusal = `Pick a date up to ${todayIso().split("-").reverse().join(".")}`;
+    expect(global.fetch).toHaveBeenCalledTimes(requests);
+    expect(showErrorToast).toHaveBeenCalledTimes(2);
+    expect(showErrorToast).toHaveBeenCalledWith(refusal);
+    expect(hint().textContent).toBe(`${refusal}.`);
+  });
+
   it("keeps the readings of a date picked while a failed reload ran", async () => {
     await openForm();
     const answerOldPost = await saveHeld();

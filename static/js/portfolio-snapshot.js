@@ -44,6 +44,10 @@ let readingsRequest = 0;
 // failed load, asking again cannot help.
 let refusal = null;
 
+// The date whose latest request failed or was refused and was reported, so a
+// failed reload does not ask for it again; Save retries it.
+let reportedDate = null;
+
 // Names the form currently open; a save started on another must not act on it.
 let formToken = 0;
 
@@ -390,6 +394,7 @@ async function fetchReadings(isoDate) {
     if (payload.date !== isoDate) {
       requestedDate = null;
       refusal = { date: isoDate, today: payload.today };
+      reportedDate = isoDate;
       syncDateHint();
       showErrorToast(refusalMessage());
       return;
@@ -403,6 +408,7 @@ async function fetchReadings(isoDate) {
     console.error("Error loading snapshot readings:", error);
     // Forget the request, so picking the date again retries it.
     requestedDate = null;
+    reportedDate = isoDate;
     syncDateHint();
     showErrorToast("Failed to load the chosen week");
   }
@@ -410,6 +416,7 @@ async function fetchReadings(isoDate) {
 
 function requestReadings(isoDate) {
   requestedDate = isoDate;
+  reportedDate = null;
   pendingReadings = fetchReadings(isoDate);
 }
 
@@ -567,7 +574,10 @@ function restoreForm(reload) {
   if (requestedDate === null) requestedDate = readingsDate;
   // The date may have moved back under a request for one picked and cleared
   // meanwhile: drop that request, or ask for the date if its readings are gone.
-  onDateChanged();
+  // A request answered during the reload was reported then; asking again would
+  // only repeat its toast, so the retry is left to Save.
+  if (date.value === reportedDate) syncRows();
+  else onDateChanged();
   refocusField(reload.focus);
 }
 
@@ -580,6 +590,7 @@ function retireForm() {
   requestedDate = null;
   readingsDate = null;
   refusal = null;
+  reportedDate = null;
   staleAfterSave = false;
   pendingReload = null;
   releaseSave();
