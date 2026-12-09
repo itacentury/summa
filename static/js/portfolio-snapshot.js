@@ -669,11 +669,16 @@ async function saveSnapshot() {
   }
 }
 
+function formOpen() {
+  return snapshotElements().overlay.classList.contains("active");
+}
+
 /**
  * Reload the open form after a save elsewhere landed. Reloading retires the
  * form, so while its own save is under way the reload waits for that save.
  */
 function refreshOpenForm({ keepEntries = positions.size > 0 } = {}) {
+  if (!formOpen()) return;
   if (savingToken === formToken) {
     staleAfterSave = true;
     return;
@@ -713,8 +718,7 @@ async function postSnapshot(isoDate, rows, token) {
     // Saved either way, but a form opened since is not this one to close: its
     // prefill may predate this save, so it is reloaded instead.
     if (token === formToken) closeSnapshotModal();
-    else if (snapshotElements().overlay.classList.contains("active"))
-      refreshOpenForm();
+    else refreshOpenForm();
     await loadPortfolio();
     showNoticeToast("Snapshot saved");
   } catch (error) {
@@ -743,12 +747,14 @@ export function setupSnapshotListeners() {
     .querySelector('[data-action="save-snapshot"]')
     .addEventListener("click", saveSnapshot);
 
-  // Reloads the prefill so a new position appears in the open form.
+  // Reloads the prefill so a new position appears in the open form; once the
+  // form is closed, the view is what still has to show it.
   overlay
     .querySelector('[data-action="add-position"]')
     .addEventListener("click", () =>
       openPositionModal({
-        onSaved: () => refreshOpenForm({ keepEntries: true }),
+        onSaved: () =>
+          formOpen() ? refreshOpenForm({ keepEntries: true }) : loadPortfolio(),
       }),
     );
 

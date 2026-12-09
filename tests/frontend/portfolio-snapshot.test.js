@@ -2049,6 +2049,38 @@ describe("add position", () => {
     expect(showNoticeToast).toHaveBeenCalledWith("Snapshot saved");
   });
 
+  it("reloads the view, not the closed form, once an added position lands", async () => {
+    await openForm();
+    global.fetch.mockResolvedValueOnce(jsonResponse(prefill()));
+    document
+      .querySelector(
+        '[data-el="portfolio-snapshot-modal"] [data-action="add-position"]',
+      )
+      .click();
+    await flushUi();
+
+    document.querySelector('[data-el="position-name"]').value = "Nvidia";
+    let answerPosition;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerPosition = resolve;
+      }),
+    );
+    document.querySelector('[data-el="position-save"]').click();
+    await flushUi();
+    // Esc while the position POST is out, then cancel the snapshot form.
+    positionOverlay().querySelector(".modal-close").click();
+    snapshotOverlay().querySelector('[data-action="cancel"]').click();
+    const requests = global.fetch.mock.calls.length;
+
+    answerPosition(jsonResponse({ success: true, id: 22 }));
+    await flushUi();
+
+    expect(global.fetch).toHaveBeenCalledTimes(requests);
+    expect(loadPortfolio).toHaveBeenCalledTimes(1);
+    expect(snapshotOverlay().classList.contains("active")).toBe(false);
+  });
+
   it("suggests a date again on a fresh open", async () => {
     await openForm();
     await chooseDate("2019-12-27");
