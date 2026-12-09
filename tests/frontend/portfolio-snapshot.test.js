@@ -1246,6 +1246,29 @@ describe("snapshot form", () => {
     expect(saveButton().textContent).toBe("Replace snapshot");
   });
 
+  it("drops a request for the reloaded date once the reload brings it", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    await chooseDate("2019-12-23");
+    const answerReload = await reloadHeld(answerOldPost);
+
+    chooseDateHeld("2019-12-30");
+    await flushUi();
+    const back = chooseDateHeld("2019-12-23");
+    await flushUi();
+    answerReload(jsonResponse(prefillOn("2019-12-23")));
+    await flushUi();
+    back.reject(new Error("offline"));
+    await flushUi();
+
+    expect(showErrorToast).not.toHaveBeenCalled();
+    expect(dateInput().value).toBe("2019-12-23");
+    expect(deltaOf(10).textContent).toBe("unchanged");
+    expect(saveButton().textContent).toBe("Replace snapshot");
+  });
+
   it("reports a failed request for a date picked while the form reloads", async () => {
     await openForm();
     const answerOldPost = await saveHeld();

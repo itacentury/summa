@@ -345,11 +345,15 @@ function applyPrefill(payload, entries = null) {
   if (entries) restoreFields(entries.fields);
 
   // The browser's day may lag the server's across midnight, moving the date
-  // off the one the readings were sent for. A request already out for the date
-  // is kept: `applyReadings` finds positions at answer time, so it fits the
-  // rebuilt rows.
-  if (date.value === inFlight) requestedDate = inFlight;
-  else if (date.value !== payload.date) requestReadings(date.value);
+  // off the one the readings were sent for. A request already out for another
+  // date is kept: `applyReadings` finds positions at answer time, so it fits
+  // the rebuilt rows. One for the payload's own date is redundant, so it must
+  // neither answer nor report, and Save must not wait for it.
+  if (date.value === payload.date) {
+    readingsRequest += 1;
+    pendingReadings = Promise.resolve();
+  } else if (date.value === inFlight) requestedDate = inFlight;
+  else requestReadings(date.value);
   syncRows();
   return positions.size;
 }
