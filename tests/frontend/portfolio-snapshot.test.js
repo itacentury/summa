@@ -1180,7 +1180,7 @@ describe("snapshot form", () => {
     return settle;
   }
 
-  it("ignores a failed duplicate request for a date picked while the form reloads", async () => {
+  it("sends no second request for a date picked while the form reloads", async () => {
     await openForm();
     const answerOldPost = await saveHeld();
     closeSnapshotModal();
@@ -1189,26 +1189,20 @@ describe("snapshot form", () => {
 
     const first = chooseDateHeld("2019-12-30");
     await flushUi();
-    let answerSecond;
-    global.fetch.mockReturnValueOnce(
-      new Promise((resolve) => {
-        answerSecond = resolve;
-      }),
-    );
     answerReload(jsonResponse(prefill()));
     await flushUi();
+    const requests = global.fetch.mock.calls.length;
 
-    first.reject(new Error("offline"));
-    await flushUi();
-    answerSecond(jsonResponse(prefillOn("2019-12-30")));
+    first.resolve(jsonResponse(prefillOn("2019-12-30")));
     await flushUi();
 
+    expect(global.fetch).toHaveBeenCalledTimes(requests);
     expect(showErrorToast).not.toHaveBeenCalled();
     expect(deltaOf(10).textContent).toBe("unchanged");
     expect(saveButton().textContent).toBe("Replace snapshot");
   });
 
-  it("reports only the latest request for a date picked while the form reloads", async () => {
+  it("reports a failed request for a date picked while the form reloads", async () => {
     await openForm();
     const answerOldPost = await saveHeld();
     closeSnapshotModal();
@@ -1217,26 +1211,16 @@ describe("snapshot form", () => {
 
     const first = chooseDateHeld("2019-12-30");
     await flushUi();
-    let failSecond;
-    global.fetch.mockReturnValueOnce(
-      new Promise((_resolve, reject) => {
-        failSecond = reject;
-      }),
-    );
     answerReload(jsonResponse(prefill()));
     await flushUi();
 
-    // The superseded request answers first, then the one Save waits on fails.
-    first.resolve(jsonResponse(prefillOn("2019-12-30")));
-    await flushUi();
-    failSecond(new Error("offline"));
+    first.reject(new Error("offline"));
     await flushUi();
 
     expect(showErrorToast).toHaveBeenCalledTimes(1);
     expect(showErrorToast).toHaveBeenCalledWith(
       "Failed to load the chosen week",
     );
-    expect(deltaOf(10).textContent).toBe("…");
   });
 
   it("keeps the readings of a date picked while a failed reload ran", async () => {

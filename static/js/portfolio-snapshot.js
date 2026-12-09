@@ -316,6 +316,8 @@ function restoreFields(fields) {
  */
 function applyPrefill(payload, entries = null) {
   const { date, rows } = snapshotElements();
+  // A date picked during the reload whose readings have not answered yet.
+  const inFlight = requestedDate !== readingsDate ? requestedDate : null;
 
   positions.clear();
   replaces = payload.replaces;
@@ -343,8 +345,11 @@ function applyPrefill(payload, entries = null) {
   if (entries) restoreFields(entries.fields);
 
   // The browser's day may lag the server's across midnight, moving the date
-  // off the one the readings were sent for.
-  if (date.value !== payload.date) requestReadings(date.value);
+  // off the one the readings were sent for. A request already out for the date
+  // is kept: `applyReadings` finds positions at answer time, so it fits the
+  // rebuilt rows.
+  if (date.value === inFlight) requestedDate = inFlight;
+  else if (date.value !== payload.date) requestReadings(date.value);
   syncRows();
   return positions.size;
 }
