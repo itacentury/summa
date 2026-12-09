@@ -1149,6 +1149,78 @@ describe("snapshot form", () => {
     expect(saveButton().textContent).toBe("Replace snapshot");
   });
 
+  /** Pick a date while its readings request stays out; returns its settlers. */
+  function chooseDateHeld(isoDate) {
+    const settle = {};
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        settle.resolve = resolve;
+        settle.reject = reject;
+      }),
+    );
+    type(dateInput(), isoDate);
+    return settle;
+  }
+
+  it("ignores a failed duplicate request for a date picked while the form reloads", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const answerReload = await reloadHeld(answerOldPost);
+
+    const first = chooseDateHeld("2019-12-30");
+    await flushUi();
+    let answerSecond;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerSecond = resolve;
+      }),
+    );
+    answerReload(jsonResponse(prefill()));
+    await flushUi();
+
+    first.reject(new Error("offline"));
+    await flushUi();
+    answerSecond(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+
+    expect(showErrorToast).not.toHaveBeenCalled();
+    expect(deltaOf(10).textContent).toBe("unchanged");
+    expect(saveButton().textContent).toBe("Replace snapshot");
+  });
+
+  it("reports only the latest request for a date picked while the form reloads", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const answerReload = await reloadHeld(answerOldPost);
+
+    const first = chooseDateHeld("2019-12-30");
+    await flushUi();
+    let failSecond;
+    global.fetch.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failSecond = reject;
+      }),
+    );
+    answerReload(jsonResponse(prefill()));
+    await flushUi();
+
+    // The superseded request answers first, then the one Save waits on fails.
+    first.resolve(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+    failSecond(new Error("offline"));
+    await flushUi();
+
+    expect(showErrorToast).toHaveBeenCalledTimes(1);
+    expect(showErrorToast).toHaveBeenCalledWith(
+      "Failed to load the chosen week",
+    );
+    expect(deltaOf(10).textContent).toBe("…");
+  });
+
   it("keeps the readings of a date picked while a failed reload ran", async () => {
     await openForm();
     const answerOldPost = await saveHeld();

@@ -36,6 +36,10 @@ let readingsDate = null;
 // Settles once the readings for the chosen date are in; saving waits for it.
 let pendingReadings = Promise.resolve();
 
+// Numbers the latest readings request. A reload can ask twice for the same
+// date, so only the request `pendingReadings` waits on may answer or report.
+let readingsRequest = 0;
+
 // The date the server refused as past its today, with that today: unlike a
 // failed load, asking again cannot help.
 let refusal = null;
@@ -359,12 +363,17 @@ function applyReadings(payload) {
 async function fetchReadings(isoDate) {
   // A reopened form may ask for the same date, so the date alone cannot tell.
   const token = formToken;
-  const isCurrent = () => token === formToken && isoDate === requestedDate;
+  readingsRequest += 1;
+  const request = readingsRequest;
+  const isCurrent = () =>
+    token === formToken &&
+    request === readingsRequest &&
+    isoDate === requestedDate;
   try {
     const response = await apiFetch(prefillUrl(isoDate));
     if (!response.ok) throw new Error(`Readings failed: ${response.status}`);
     const payload = await response.json();
-    // A later date change or a closed form has made this answer stale.
+    // A later request, date change or a closed form has made this answer stale.
     if (!isCurrent()) return;
     // Past its today the server answers with the suggestion instead.
     if (payload.date !== isoDate) {
@@ -377,7 +386,8 @@ async function fetchReadings(isoDate) {
     applyReadings(payload);
     syncRows();
   } catch (error) {
-    // Nobody is waiting for a date no longer chosen or a closed form.
+    // Nobody is waiting for a superseded request, a date no longer chosen or a
+    // closed form.
     if (!isCurrent()) return;
     console.error("Error loading snapshot readings:", error);
     // Forget the request, so picking the date again retries it.
