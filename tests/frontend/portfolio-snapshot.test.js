@@ -1290,6 +1290,38 @@ describe("snapshot form", () => {
     );
   });
 
+  it("asks again for the form's date when a failed reload dropped its request", async () => {
+    await openForm();
+    const answerOldPost = await saveHeld();
+    closeSnapshotModal();
+    await openForm();
+    const dropped = chooseDateHeld("2019-12-30");
+    await flushUi();
+    const answerReload = await reloadHeld(answerOldPost);
+
+    let answerRetry;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerRetry = resolve;
+      }),
+    );
+    answerReload(Promise.reject(new Error("offline")));
+    await flushUi();
+
+    expect(hint().textContent).toBe("Loading the week of 30.12.2019…");
+    expect(lastRequest()[0]).toBe(
+      "/api/portfolio/snapshot/new?date=2019-12-30",
+    );
+
+    answerRetry(jsonResponse(prefillOn("2019-12-30")));
+    await flushUi();
+    dropped.resolve(jsonResponse(prefillOn("2020-01-06")));
+    await flushUi();
+
+    expect(deltaOf(10).textContent).toBe("unchanged");
+    expect(saveButton().textContent).toBe("Replace snapshot");
+  });
+
   it("reports a pick's failed request once when the reload fails too", async () => {
     await openForm();
     const answerOldPost = await saveHeld();
