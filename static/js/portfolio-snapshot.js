@@ -337,9 +337,10 @@ function applyPrefill(payload, entries = null) {
   // The POST checks against the server's date, which may lag the browser's.
   const today = minIso(payload.today, todayIso());
   date.max = today;
-  // The live field, not the set-aside date: a pick made during the reload wins.
-  // A clear made during the reload is undone, here and in `restoreForm` alike.
-  const wanted = entries ? date.value || entries.date : null;
+  // The live field, not the set-aside date: a pick made under the spinner wins,
+  // on the first load too. A clear made during a reload is undone, here and in
+  // `restoreForm` alike.
+  const wanted = date.value || entries?.date || null;
   const keepsDate = Boolean(wanted) && wanted <= today;
   date.value = keepsDate ? wanted : minIso(payload.suggested_date, today);
   if (entries) restoreFields(entries.fields);
@@ -606,6 +607,8 @@ export function openSnapshotModal() {
   const elements = snapshotElements();
   if (!elements) return;
   showOverlay(elements.overlay);
+  // A closed form's date must not pass for a pick made under the spinner.
+  elements.date.value = "";
   loadPrefill();
 }
 

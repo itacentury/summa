@@ -1310,6 +1310,29 @@ describe("snapshot form", () => {
     expect(saveButton().textContent).toBe("Save snapshot");
   });
 
+  it("keeps a date picked while the form first loads", async () => {
+    let answerPrefill;
+    global.fetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerPrefill = resolve;
+      }),
+    );
+    openSnapshotModal();
+    await flushUi();
+    const picked = chooseDateHeld("2019-12-27");
+    await flushUi();
+
+    answerPrefill(jsonResponse(prefill()));
+    await flushUi();
+    picked.resolve(jsonResponse(prefillOn("2019-12-27")));
+    await flushUi();
+
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(dateInput().value).toBe("2019-12-27");
+    expect(fieldOf(10, "value").placeholder).toBe("900.00");
+    expect(deltaOf(10).textContent).toBe("carried");
+  });
+
   it("locks Save and adding a position while the form reloads", async () => {
     const addPosition = () =>
       snapshotOverlay().querySelector('[data-action="add-position"]');
